@@ -38,8 +38,15 @@ export default function DummyQrPage() {
 
   const currentList = activeTab === "koper" ? koperData : pasporData;
 
+  const formatPipePayload = (item, type = activeTab) => {
+    if (type === "koper") {
+      return `${item.no_urutan} | ${item.kode_koper} | ${item.nama_pemilik} | ${item.nomor_telepon} | ${item.kloter}`;
+    }
+    return `${item.no_urutan} | ${item.passport_number} | ${item.owner_name} | ${item.phone} | ${item.kloter}`;
+  };
+
   const handleCopyPayload = (item) => {
-    navigator.clipboard.writeText(JSON.stringify(item, null, 2));
+    navigator.clipboard.writeText(formatPipePayload(item));
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -218,7 +225,7 @@ export default function DummyQrPage() {
             {/* Payload box & copy */}
             <div className="bg-gray-50 border border-gray-200 rounded-xl p-3 text-left">
               <div className="flex items-center justify-between mb-1">
-                <span className="text-[10px] uppercase font-bold text-gray-400">Payload JSON</span>
+                <span className="text-[10px] uppercase font-bold text-gray-400">Payload Pipe-Delimited</span>
                 <button
                   onClick={() => handleCopyPayload(selectedItem)}
                   className="text-[11px] font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1 cursor-pointer"
@@ -228,7 +235,7 @@ export default function DummyQrPage() {
                 </button>
               </div>
               <pre className="text-[11px] text-gray-700 font-mono whitespace-pre-wrap break-all">
-                {JSON.stringify(selectedItem, null, 2)}
+                {formatPipePayload(selectedItem)}
               </pre>
             </div>
           </div>

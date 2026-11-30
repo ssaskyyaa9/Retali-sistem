@@ -170,7 +170,7 @@ export default function RiwayatScanPage() {
       rows.push(["No", "Kode Koper", "Nama Pemilik", "No Telepon", "Kloter", "Waktu Scan", "Latitude", "Longitude"]);
       activeData.forEach((item, index) => {
         rows.push([
-          item.no_urutan != null ? item.no_urutan : index + 1,
+          item.no_urutan != null && item.no_urutan !== "" ? item.no_urutan : "NULL",
           item.kode_koper || "-",
           item.nama_pemilik || "-",
           item.nomor_telepon || "-",
@@ -187,7 +187,7 @@ export default function RiwayatScanPage() {
           ? `${item.profiles.username} (${item.profiles.role === "muthawif" ? "Muthawif" : "Tour Leader"})`
           : "-";
         rows.push([
-          item.no_urutan != null ? item.no_urutan : index + 1,
+          item.no_urutan != null && item.no_urutan !== "" ? item.no_urutan : "NULL",
           item.passport_number || "-",
           item.owner_name || "-",
           item.phone || "-",
@@ -426,8 +426,9 @@ export default function RiwayatScanPage() {
             </div>
           </div>
 
-          <table className="w-full text-left border-collapse">
-            <thead className="bg-gray-50/50 border-b border-gray-100 text-gray-400 text-[11px] uppercase tracking-wider font-semibold">
+          <div className="w-full overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead className="bg-gray-50/50 border-b border-gray-100 text-gray-400 text-[11px] uppercase tracking-wider font-semibold whitespace-nowrap">
               {activeTab === "koper" ? (
                 <tr>
                   <th className="px-5 py-4 text-center w-16">Urutan</th>
@@ -472,7 +473,11 @@ export default function RiwayatScanPage() {
                 currentData.map((item, index) => (
                   <tr key={item.id || index} className="hover:bg-gray-50/60 transition-colors">
                     <td className="px-5 py-4 text-center text-gray-500 text-sm whitespace-nowrap font-medium">
-                      {item.no_urutan != null ? item.no_urutan : indexOfFirstItem + index + 1}
+                      {item.no_urutan != null && item.no_urutan !== "" ? (
+                        item.no_urutan
+                      ) : (
+                        <span className="text-gray-400 font-mono text-xs">NULL</span>
+                      )}
                     </td>
                     
                     {activeTab === "koper" ? (
@@ -566,7 +571,8 @@ export default function RiwayatScanPage() {
                 ))
               )}
             </tbody>
-          </table>
+            </table>
+          </div>
 
           {activeData.length > 0 && !loading && (
             <div className="px-6 py-4 bg-white border-t border-gray-100 flex items-center justify-between text-xs text-gray-500">
