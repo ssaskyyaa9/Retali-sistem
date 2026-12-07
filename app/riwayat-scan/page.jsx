@@ -71,19 +71,7 @@ export default function RiwayatScanPage() {
         if (filterKloter) {
           queryKoper = queryKoper.eq("kloter", filterKloter);
         }
-        let { data: resKoper, error: errKoper } = await queryKoper.order("no_urutan", { ascending: true, nullsFirst: false });
-        if (errKoper) {
-          // Fallback order by created_at jika kolom no_urutan belum dibuat di Supabase
-          const resFallback = await queryKoper.order("created_at", { ascending: false });
-          resKoper = resFallback.data;
-        } else if (resKoper) {
-          resKoper.sort((a, b) => {
-            if (a.no_urutan != null && b.no_urutan != null) return a.no_urutan - b.no_urutan;
-            if (a.no_urutan != null) return -1;
-            if (b.no_urutan != null) return 1;
-            return 0;
-          });
-        }
+        const { data: resKoper } = await queryKoper.order("created_at", { ascending: false });
         setDataKoper(resKoper || []);
       } else {
         let queryPaspor = supabase.from("passport_scans").select("*, profiles:scanned_by(id, username, role, email)");
@@ -97,19 +85,7 @@ export default function RiwayatScanPage() {
         if (filterKloter) {
           queryPaspor = queryPaspor.eq("kloter", filterKloter);
         }
-        let { data: resPaspor, error: errPaspor } = await queryPaspor.order("no_urutan", { ascending: true, nullsFirst: false });
-        if (errPaspor) {
-          // Fallback order by scanned_at jika kolom no_urutan belum dibuat di Supabase
-          const resFallback = await queryPaspor.order("scanned_at", { ascending: false });
-          resPaspor = resFallback.data;
-        } else if (resPaspor) {
-          resPaspor.sort((a, b) => {
-            if (a.no_urutan != null && b.no_urutan != null) return a.no_urutan - b.no_urutan;
-            if (a.no_urutan != null) return -1;
-            if (b.no_urutan != null) return 1;
-            return 0;
-          });
-        }
+        const { data: resPaspor } = await queryPaspor.order("scanned_at", { ascending: false });
         setDataPaspor(resPaspor || []);
       }
     } catch (err) {
@@ -167,10 +143,9 @@ export default function RiwayatScanPage() {
 
     let rows = [];
     if (activeTab === "koper") {
-      rows.push(["No", "Kode Koper", "Nama Pemilik", "No Telepon", "Kloter", "Waktu Scan", "Latitude", "Longitude"]);
-      activeData.forEach((item, index) => {
+      rows.push(["Kode Koper", "Nama Pemilik", "No Telepon", "Kloter", "Waktu Scan", "Latitude", "Longitude"]);
+      activeData.forEach((item) => {
         rows.push([
-          item.no_urutan != null && item.no_urutan !== "" ? item.no_urutan : "NULL",
           item.kode_koper || "-",
           item.nama_pemilik || "-",
           item.nomor_telepon || "-",
@@ -181,13 +156,12 @@ export default function RiwayatScanPage() {
         ]);
       });
     } else {
-      rows.push(["No", "No Paspor", "Nama Pemilik", "Telepon", "Kloter", "Petugas Scan", "Waktu Scan", "Latitude", "Longitude"]);
-      activeData.forEach((item, index) => {
+      rows.push(["No Paspor", "Nama Pemilik", "Telepon", "Kloter", "Petugas Scan", "Waktu Scan", "Latitude", "Longitude"]);
+      activeData.forEach((item) => {
         const petugas = item.profiles?.username
           ? `${item.profiles.username} (${item.profiles.role === "muthawif" ? "Muthawif" : "Tour Leader"})`
           : "-";
         rows.push([
-          item.no_urutan != null && item.no_urutan !== "" ? item.no_urutan : "NULL",
           item.passport_number || "-",
           item.owner_name || "-",
           item.phone || "-",
@@ -218,7 +192,6 @@ export default function RiwayatScanPage() {
     }
 
     worksheet['!cols'] = [
-      { wch: 6 },  // No
       { wch: 18 }, // Kode Koper / Paspor
       { wch: 25 }, // Nama Pemilik
       { wch: 18 }, // Telepon
@@ -431,7 +404,6 @@ export default function RiwayatScanPage() {
               <thead className="bg-gray-50/50 border-b border-gray-100 text-gray-400 text-[11px] uppercase tracking-wider font-semibold whitespace-nowrap">
               {activeTab === "koper" ? (
                 <tr>
-                  <th className="px-5 py-4 text-center w-16">Urutan</th>
                   <th className="px-5 py-4">Kode Koper</th>
                   <th className="px-5 py-4">Nama Pemilik</th>
                   <th className="px-5 py-4">No Telepon</th>
@@ -442,7 +414,6 @@ export default function RiwayatScanPage() {
                 </tr>
               ) : (
                 <tr>
-                  <th className="px-5 py-4 text-center w-16">Urutan</th>
                   <th className="px-5 py-4">No Paspor</th>
                   <th className="px-5 py-4">Nama Pemilik</th>
                   <th className="px-5 py-4">Telepon</th>
@@ -456,7 +427,7 @@ export default function RiwayatScanPage() {
             <tbody className="divide-y divide-gray-100 text-sm text-gray-700 font-normal transition-opacity duration-150">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="px-5 py-16 text-center">
+                  <td colSpan={7} className="px-5 py-16 text-center">
                     <div className="flex flex-col items-center justify-center gap-2 text-gray-500">
                       <TbLoader2 className="w-7 h-7 animate-spin text-[#263754]" />
                       <span className="text-xs font-medium">Memuat data...</span>
@@ -465,21 +436,13 @@ export default function RiwayatScanPage() {
                 </tr>
               ) : currentData.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-5 py-12 text-center text-gray-400 text-sm">
+                  <td colSpan={7} className="px-5 py-12 text-center text-gray-400 text-sm">
                     {filterKloter ? `Belum ada data pada ${filterKloter}` : (activeTab === "koper" ? "Belum ada data scan koper" : "Data kosong")}
                   </td>
                 </tr>
               ) : (
                 currentData.map((item, index) => (
                   <tr key={item.id || index} className="hover:bg-gray-50/60 transition-colors">
-                    <td className="px-5 py-4 text-center text-gray-500 text-sm whitespace-nowrap font-medium">
-                      {item.no_urutan != null && item.no_urutan !== "" ? (
-                        item.no_urutan
-                      ) : (
-                        <span className="text-gray-400 font-mono text-xs">NULL</span>
-                      )}
-                    </td>
-                    
                     {activeTab === "koper" ? (
                       <>
                         <td className="px-5 py-4 font-semibold text-gray-900 text-sm whitespace-nowrap">{item.kode_koper}</td>
