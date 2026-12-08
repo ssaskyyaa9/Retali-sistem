@@ -468,7 +468,7 @@ export default function TambahItineraryPage() {
                       : "border-slate-200 bg-slate-50/50 text-slate-600 hover:bg-slate-100"
                   }`}
                 >
-                  <div className="font-extrabold text-sm mb-0.5">Semua Tourleader</div>
+                  <div className="font-extrabold text-sm mb-0.5">Semua Tour Leader</div>
                   <div className="font-normal text-[11px] opacity-80">Hanya seluruh Tour Leader</div>
                 </button>
 

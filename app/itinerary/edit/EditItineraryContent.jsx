@@ -441,7 +441,7 @@ export default function EditItineraryContent({ id }) {
           <div>
             <h2 className="text-xl font-extrabold text-slate-900">Edit Itinerary</h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Ubah informasi, pilih tourleader / muthawif dari database, dan atur kegiatan harian
+              Ubah informasi, pilih tour leader / muthawif dari database, dan atur kegiatan harian
             </p>
           </div>
           <button
@@ -501,7 +501,7 @@ export default function EditItineraryContent({ id }) {
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-2">Kirim Ke</label>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                  {["Semua Tourleader", "Semua Muthawif", "Semua Pengguna", "Pengguna Tertentu"].map((type) => (
+                  {["Semua Tour Leader", "Semua Muthawif", "Semua Pengguna", "Pengguna Tertentu"].map((type) => (
                     <button
                       key={type}
                       type="button"
@@ -522,7 +522,7 @@ export default function EditItineraryContent({ id }) {
               <div className="border border-slate-200 rounded-2xl p-4 space-y-3 bg-slate-50/30">
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-extrabold text-slate-500 uppercase tracking-wider">
-                    Tourleader ({tourleaders.length})
+                    Tour Leader ({tourleaders.length})
                   </h4>
                   <span className="text-[11px] text-slate-400">Pilih personil bertugas</span>
                 </div>
