@@ -5,10 +5,11 @@ import PageHeader from "@/app/components/PageHeader";
 import { FaRegFilePdf, FaPenToSquare, FaTrashCan, FaFolderOpen } from "react-icons/fa6";
 import { HiDocumentText } from "react-icons/hi2";
 import { PlusIcon } from "@/app/components/CustomIcons";
-import { FiCheckCircle, FiAlertCircle, FiExternalLink } from "react-icons/fi";
+import { FiCheckCircle, FiAlertCircle, FiExternalLink, FiUsers } from "react-icons/fi";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { exportMateriToPDF } from "@/lib/exportPdf";
+import { parseDokumenRecipients, canUserViewDokumen } from "@/lib/dokumenRecipients";
 
 export default function DokumenDokumenPage() {
   const router = useRouter();
@@ -66,10 +67,15 @@ export default function DokumenDokumenPage() {
       try {
         setLoading(true);
 
+        let currentUserId = null;
+        let currentUserRole = null;
+        let userIsAdmin = false;
+
         const {
           data: { user },
         } = await supabase.auth.getUser();
         if (user) {
+          currentUserId = user.id;
           const { data: profile } = await supabase
             .from("profiles")
             .select("role")
@@ -77,19 +83,49 @@ export default function DokumenDokumenPage() {
             .single();
 
           if (profile) {
-            setIsAdmin(profile.role === "admin");
+            currentUserRole = profile.role;
+            userIsAdmin = profile.role === "admin";
+            setIsAdmin(userIsAdmin);
           }
         }
 
-        const { data, error } = await supabase
+        let { data, error } = await supabase
           .from("dokumen_perjalanan")
-          .select("id, title, sub_title, description, content, cover, attachment_url, pdf_url, pdf_name")
+          .select(`
+            id, title, sub_title, description, content, cover, attachment_url, pdf_url, pdf_name,
+            dokumen_recipient_rules (
+              id,
+              recipient_role,
+              recipient_mode,
+              dokumen_recipient_users (
+                profile_id,
+                profiles (id, username, role)
+              )
+            )
+          `)
           .order("created_at", { ascending: false });
+
+        if (error && error.message?.includes("dokumen_recipient_rules")) {
+          const fallback = await supabase
+            .from("dokumen_perjalanan")
+            .select("id, title, sub_title, description, content, cover, attachment_url, pdf_url, pdf_name")
+            .order("created_at", { ascending: false });
+          data = fallback.data;
+          error = fallback.error;
+        }
 
         if (error) throw error;
 
         if (data) {
-          setDokumenList(data);
+          const visibleDocs = data.filter((doc) =>
+            canUserViewDokumen(
+              doc.dokumen_recipient_rules,
+              currentUserId,
+              currentUserRole,
+              userIsAdmin
+            )
+          );
+          setDokumenList(visibleDocs);
         }
       } catch (err) {
         console.error("Gagal memuat data dokumen:", err);
@@ -201,7 +237,9 @@ export default function DokumenDokumenPage() {
               </p>
             </div>
           ) : (
-            dokumenList.map((item) => (
+            dokumenList.map((item) => {
+              const penerima = parseDokumenRecipients(item.dokumen_recipient_rules);
+              return (
               <div
                 key={item.id}
                 onClick={() => router.push(`/dokumen-dokumen/${item.id}`)}
@@ -237,6 +275,11 @@ export default function DokumenDokumenPage() {
                             PDF Terlampir
                           </span>
                         )}
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-blue-50 text-[#263754] border border-blue-200/70">
+                          <FiUsers className="w-3 h-3" />
+                          {penerima.summaryType}
+                          {penerima.summaryDetail ? ` ${penerima.summaryDetail}` : ""}
+                        </span>
                       </div>
                       <p className="text-sm text-gray-500 font-normal leading-relaxed line-clamp-2">
                         {item.description ||
@@ -305,7 +348,8 @@ export default function DokumenDokumenPage() {
                   </div>
                 </div>
               </div>
-            ))
+              );
+            })
           )}
         </div>
       </div>

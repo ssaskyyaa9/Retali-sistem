@@ -14,13 +14,16 @@ import {
   FiExternalLink,
   FiDownload,
   FiFileText,
+  FiUsers,
 } from "react-icons/fi";
 import { useRouter, useParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import CoverImageUpload from "@/app/components/CoverImageUpload";
 import PdfFileUpload from "@/app/components/PdfFileUpload";
+import DokumenRecipientSelector from "@/app/components/DokumenRecipientSelector";
 import { uploadCoverImage } from "@/lib/uploadCover";
 import { uploadPdfFile } from "@/lib/uploadPdf";
+import { saveDokumenRecipients, parseDokumenRecipients } from "@/lib/dokumenRecipients";
 import dynamic from "next/dynamic";
 import "react-quill-new/dist/quill.snow.css";
 import { exportMateriToPDF } from "@/lib/exportPdf";
@@ -102,6 +105,18 @@ export default function DetailDokumenPage() {
   const [newPdfFile, setNewPdfFile] = useState(null);
   const [saving, setSaving] = useState(false);
 
+  const [tourleaders, setTourleaders] = useState([]);
+  const [muthawifs, setMuthawifs] = useState([]);
+  const [recipientType, setRecipientType] = useState("all");
+  const [selectedTLs, setSelectedTLs] = useState([]);
+  const [selectedMuthawifs, setSelectedMuthawifs] = useState([]);
+  const [recipientSummary, setRecipientSummary] = useState({
+    summaryType: "Semua Petugas",
+    summaryDetail: null,
+    tlNames: [],
+    muthawifNames: [],
+  });
+
   const modules = {
     toolbar: [
       [{ header: [1, 2, 3, 4, false] }],
@@ -133,11 +148,39 @@ export default function DetailDokumenPage() {
           }
         }
 
-        const { data: dataDokumen, error } = await supabase
+        const [{ data: tls }, { data: muths }] = await Promise.all([
+          supabase.from("profiles").select("id, username, role").eq("role", "tour_leader"),
+          supabase.from("profiles").select("id, username, role").eq("role", "muthawif"),
+        ]);
+        if (tls) setTourleaders(tls);
+        if (muths) setMuthawifs(muths);
+
+        let { data: dataDokumen, error } = await supabase
           .from("dokumen_perjalanan")
-          .select("id, title, sub_title, description, content, cover, attachment_url, pdf_url, pdf_name")
+          .select(`
+            id, title, sub_title, description, content, cover, attachment_url, pdf_url, pdf_name,
+            dokumen_recipient_rules (
+              id,
+              recipient_role,
+              recipient_mode,
+              dokumen_recipient_users (
+                profile_id,
+                profiles (id, username, role)
+              )
+            )
+          `)
           .eq("id", id)
           .single();
+
+        if (error && error.message?.includes("dokumen_recipient_rules")) {
+          const fallback = await supabase
+            .from("dokumen_perjalanan")
+            .select("id, title, sub_title, description, content, cover, attachment_url, pdf_url, pdf_name")
+            .eq("id", id)
+            .single();
+          dataDokumen = fallback.data;
+          error = fallback.error;
+        }
 
         if (error) throw error;
 
@@ -151,6 +194,17 @@ export default function DetailDokumenPage() {
             cover: dataDokumen.cover || dataDokumen.attachment_url || null,
             pdf_url: dataDokumen.pdf_url || null,
             pdf_name: dataDokumen.pdf_name || "",
+          });
+
+          const parsed = parseDokumenRecipients(dataDokumen.dokumen_recipient_rules);
+          setRecipientType(parsed.recipientType);
+          setSelectedTLs(parsed.selectedTLs);
+          setSelectedMuthawifs(parsed.selectedMuthawifs);
+          setRecipientSummary({
+            summaryType: parsed.summaryType,
+            summaryDetail: parsed.summaryDetail,
+            tlNames: parsed.tlNames,
+            muthawifNames: parsed.muthawifNames,
           });
         }
       } catch (err) {
@@ -183,6 +237,18 @@ export default function DetailDokumenPage() {
       if (!hasContent && !dokumen.pdf_url && !newPdfFile) {
         showToast(
           "Isi Dokumen atau File PDF wajib diisi minimal salah satu!",
+          "error"
+        );
+        return;
+      }
+
+      if (
+        recipientType === "selected" &&
+        selectedTLs.length === 0 &&
+        selectedMuthawifs.length === 0
+      ) {
+        showToast(
+          "Pilih minimal satu Tour Leader atau Muthawif sebagai penerima dokumen!",
           "error"
         );
         return;
@@ -234,6 +300,36 @@ export default function DetailDokumenPage() {
         );
         return;
       }
+
+      await saveDokumenRecipients({
+        supabase,
+        dokumenId: id,
+        recipientType,
+        selectedTLs,
+        selectedMuthawifs,
+      });
+
+      const updatedTlNames = tourleaders
+        .filter((tl) => selectedTLs.includes(tl.id))
+        .map((tl) => tl.username || "TL");
+      const updatedMuthNames = muthawifs
+        .filter((m) => selectedMuthawifs.includes(m.id))
+        .map((m) => m.username || "Muthawif");
+
+      setRecipientSummary({
+        summaryType:
+          recipientType === "all"
+            ? "Semua Petugas"
+            : recipientType === "tour_leader_only"
+            ? "Semua Tour Leader"
+            : "Pengguna Tertentu",
+        summaryDetail:
+          recipientType === "selected"
+            ? `(${selectedTLs.length} TL, ${selectedMuthawifs.length} Muthawif)`
+            : null,
+        tlNames: updatedTlNames,
+        muthawifNames: updatedMuthNames,
+      });
 
       setDokumen((prev) => ({
         ...prev,
@@ -423,6 +519,18 @@ export default function DetailDokumenPage() {
                   />
                 </div>
 
+                <DokumenRecipientSelector
+                  recipientType={recipientType}
+                  onRecipientTypeChange={setRecipientType}
+                  tourleaders={tourleaders}
+                  muthawifs={muthawifs}
+                  selectedTLs={selectedTLs}
+                  onSelectedTLsChange={setSelectedTLs}
+                  selectedMuthawifs={selectedMuthawifs}
+                  onSelectedMuthawifsChange={setSelectedMuthawifs}
+                  disabled={saving}
+                />
+
                 <div>
                   <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
                     Foto Cover Dokumen (Opsional)
@@ -521,6 +629,32 @@ export default function DetailDokumenPage() {
                     {dokumen.description}
                   </p>
                 )}
+
+                <div className="flex flex-wrap items-center gap-2 pt-1 print:hidden">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold bg-blue-50 text-[#263754] border border-blue-200/70">
+                    <FiUsers className="w-3.5 h-3.5" />
+                    Penerima: {recipientSummary.summaryType}
+                    {recipientSummary.summaryDetail ? ` ${recipientSummary.summaryDetail}` : ""}
+                  </span>
+                  {recipientType === "selected" &&
+                    recipientSummary.tlNames.map((name, idx) => (
+                      <span
+                        key={`tl-${idx}`}
+                        className="px-2.5 py-1 rounded-lg text-xs font-medium bg-[#1b3167]/10 text-[#1b3167]"
+                      >
+                        TL: {name}
+                      </span>
+                    ))}
+                  {recipientType === "selected" &&
+                    recipientSummary.muthawifNames.map((name, idx) => (
+                      <span
+                        key={`muth-${idx}`}
+                        className="px-2.5 py-1 rounded-lg text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/70"
+                      >
+                        Muthawif: {name}
+                      </span>
+                    ))}
+                </div>
 
                 {dokumen.cover && (
                   <div className="w-full my-5 bg-slate-50/80 border border-slate-200/80 rounded-2xl p-3 md:p-4 flex items-center justify-center overflow-hidden">

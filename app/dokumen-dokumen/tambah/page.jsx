@@ -1,5 +1,5 @@
 "use client";
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Topbar from "@/app/components/Topbar";
 import { FaArrowLeft, FaCheck } from "react-icons/fa6";
 import { FiCheckCircle, FiAlertCircle } from "react-icons/fi";
@@ -7,8 +7,10 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import CoverImageUpload from "@/app/components/CoverImageUpload";
 import PdfFileUpload from "@/app/components/PdfFileUpload";
+import DokumenRecipientSelector from "@/app/components/DokumenRecipientSelector";
 import { uploadCoverImage } from "@/lib/uploadCover";
 import { uploadPdfFile } from "@/lib/uploadPdf";
+import { saveDokumenRecipients } from "@/lib/dokumenRecipients";
 import dynamic from "next/dynamic";
 import "react-quill-new/dist/quill.snow.css";
 
@@ -38,6 +40,28 @@ export default function TambahDokumenPage() {
   const [pdfPreview, setPdfPreview] = useState(null);
   const [pdfName, setPdfName] = useState("");
 
+  const [tourleaders, setTourleaders] = useState([]);
+  const [muthawifs, setMuthawifs] = useState([]);
+  const [recipientType, setRecipientType] = useState("all");
+  const [selectedTLs, setSelectedTLs] = useState([]);
+  const [selectedMuthawifs, setSelectedMuthawifs] = useState([]);
+
+  useEffect(() => {
+    const fetchPetugas = async () => {
+      try {
+        const [{ data: tls }, { data: muths }] = await Promise.all([
+          supabase.from("profiles").select("id, username, role").eq("role", "tour_leader"),
+          supabase.from("profiles").select("id, username, role").eq("role", "muthawif"),
+        ]);
+        if (tls) setTourleaders(tls);
+        if (muths) setMuthawifs(muths);
+      } catch (err) {
+        console.warn("Gagal memuat daftar petugas:", err.message);
+      }
+    };
+    fetchPetugas();
+  }, []);
+
   const modules = {
     toolbar: [
       [{ header: [1, 2, 3, 4, false] }],
@@ -63,6 +87,18 @@ export default function TambahDokumenPage() {
     if (!hasContent && !pdfFile) {
       showToast(
         "Isi Dokumen atau File PDF wajib diisi minimal salah satu!",
+        "error"
+      );
+      return;
+    }
+
+    if (
+      recipientType === "selected" &&
+      selectedTLs.length === 0 &&
+      selectedMuthawifs.length === 0
+    ) {
+      showToast(
+        "Pilih minimal satu Tour Leader atau Muthawif sebagai penerima dokumen!",
         "error"
       );
       return;
@@ -107,11 +143,23 @@ export default function TambahDokumenPage() {
         created_by: user ? user.id : null,
       };
 
-      const { error } = await supabase
+      const { data: newDoc, error } = await supabase
         .from("dokumen_perjalanan")
-        .insert([payload]);
+        .insert([payload])
+        .select()
+        .single();
 
       if (error) throw error;
+
+      if (newDoc?.id) {
+        await saveDokumenRecipients({
+          supabase,
+          dokumenId: newDoc.id,
+          recipientType,
+          selectedTLs,
+          selectedMuthawifs,
+        });
+      }
 
       sessionStorage.setItem(
         "flash_toast",
@@ -202,6 +250,19 @@ export default function TambahDokumenPage() {
                 className="w-full border border-gray-300 rounded-xl p-3 text-sm text-gray-800 focus:ring-2 focus:ring-[#263754] focus:border-transparent outline-none transition bg-white"
               />
             </div>
+
+            {/* Penerima Dokumen */}
+            <DokumenRecipientSelector
+              recipientType={recipientType}
+              onRecipientTypeChange={setRecipientType}
+              tourleaders={tourleaders}
+              muthawifs={muthawifs}
+              selectedTLs={selectedTLs}
+              onSelectedTLsChange={setSelectedTLs}
+              selectedMuthawifs={selectedMuthawifs}
+              onSelectedMuthawifsChange={setSelectedMuthawifs}
+              disabled={loading}
+            />
 
             {/* Foto Cover Dokumen */}
             <div>
