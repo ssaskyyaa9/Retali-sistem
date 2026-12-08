@@ -19,6 +19,7 @@ export default function Sidebar() {
 
   const [isPenggunaOpen, setIsPenggunaOpen] = useState(false);
   const [isPersiapanOpen, setIsPersiapanOpen] = useState(false);
+  const [isDokumenPerjalananOpen, setIsDokumenPerjalananOpen] = useState(false);
   const [isAbsensiOpen, setIsAbsensiOpen] = useState(false);
   const [isProfileDropdownOpen, setIsProfileDropdownOpen] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
@@ -43,6 +44,7 @@ export default function Sidebar() {
   useEffect(() => {
     setIsPenggunaOpen(isParentActive(["/tour-leader", "/muthawif"]));
     setIsPersiapanOpen(isParentActive(["/persiapan-tour-leader", "/persiapan-umroh"]));
+    setIsDokumenPerjalananOpen(isParentActive(["/itinerary", "/dokumen-dokumen"]));
     setIsAbsensiOpen(isParentActive(["/riwayat-absensi"]));
   }, [pathname]);
 
@@ -748,48 +750,129 @@ export default function Sidebar() {
               )}
             </Link>
 
-            {/* Itinerary */}
-            <Link
-              href="/itinerary"
-              onMouseEnter={(e) =>
-                handleItemMouseEnter(e, {
-                  id: "itinerary",
-                  type: "tooltip",
-                  title: "Itinerary",
-                  isActive: isActive("/itinerary"),
-                })
-              }
-              onMouseLeave={handleItemMouseLeave}
-              className={`flex items-center rounded-lg font-medium text-sm transition-all duration-200 relative group ${
-                isCollapsed
-                  ? "justify-center w-11 h-11 mx-auto"
-                  : "gap-3 px-4 py-3"
-              } ${
-                isActive("/itinerary")
-                  ? "bg-[#1e2b43] text-white"
-                  : "text-gray-400 hover:text-white hover:bg-[#1e2b43]/50"
-              }`}
-            >
-              {isActive("/itinerary") && (
-                <div
-                  className={`absolute left-0 bg-yellow-500 rounded-r-md ${
-                    isCollapsed
-                      ? "top-1/2 -translate-y-1/2 h-6 w-1"
-                      : "top-0 bottom-0 w-1"
-                  }`}
-                ></div>
-              )}
-              <IoCalendarOutline
-                className={`w-5 h-5 shrink-0 ${
-                  isActive("/itinerary")
-                    ? "text-yellow-500"
-                    : "text-gray-400 group-hover:text-white"
+            {/* Dokumen Perjalanan (Submenu) */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={(e) =>
+                  handleSubmenuClick(
+                    e,
+                    {
+                      id: "dokumen-perjalanan",
+                      title: "Dokumen Perjalanan",
+                      items: [
+                        { title: "Itinerary", href: "/itinerary" },
+                        { title: "Dokumen-Dokumen", href: "/dokumen-dokumen" },
+                      ],
+                    },
+                    () => setIsDokumenPerjalananOpen(!isDokumenPerjalananOpen)
+                  )
+                }
+                onMouseEnter={(e) =>
+                  handleItemMouseEnter(e, {
+                    id: "dokumen-perjalanan",
+                    type: "submenu",
+                    title: "Dokumen Perjalanan",
+                    items: [
+                      { title: "Itinerary", href: "/itinerary" },
+                      { title: "Dokumen-Dokumen", href: "/dokumen-dokumen" },
+                    ],
+                  })
+                }
+                onMouseLeave={handleItemMouseLeave}
+                className={`flex items-center rounded-lg text-sm transition-all duration-200 cursor-pointer relative group ${
+                  isCollapsed
+                    ? "justify-center w-11 h-11 mx-auto"
+                    : "w-full justify-between px-4 py-3"
+                } ${
+                  isParentActive(["/itinerary", "/dokumen-dokumen"])
+                    ? isCollapsed
+                      ? "bg-[#1e2b43] text-white font-medium"
+                      : "text-white font-medium"
+                    : "text-gray-400 hover:text-white hover:bg-[#1e2b43]/50"
                 }`}
-              />
+              >
+                {isCollapsed &&
+                  isParentActive(["/itinerary", "/dokumen-dokumen"]) && (
+                    <div className="absolute left-0 top-1/2 -translate-y-1/2 h-6 w-1 bg-yellow-500 rounded-r-md"></div>
+                  )}
+                <div
+                  className={`flex items-center ${
+                    isCollapsed ? "justify-center" : "gap-3"
+                  }`}
+                >
+                  <IoCalendarOutline
+                    className={`w-5 h-5 shrink-0 ${
+                      isParentActive(["/itinerary", "/dokumen-dokumen"])
+                        ? "text-yellow-500"
+                        : "text-gray-400 group-hover:text-white"
+                    }`}
+                  />
+                  {!isCollapsed && (
+                    <span className="truncate whitespace-nowrap">
+                      Dokumen Perjalanan
+                    </span>
+                  )}
+                </div>
+                {!isCollapsed && (
+                  <svg
+                    className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
+                      isDokumenPerjalananOpen ? "rotate-180" : "rotate-0"
+                    } ${
+                      isParentActive(["/itinerary", "/dokumen-dokumen"])
+                        ? "text-yellow-500"
+                        : "text-gray-400"
+                    }`}
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth="2"
+                      d="M19 9l-7 7-7-7"
+                    />
+                  </svg>
+                )}
+              </button>
+
+              {/* Accordion when expanded */}
               {!isCollapsed && (
-                <span className="truncate whitespace-nowrap">Itinerary</span>
+                <div
+                  className={`grid transition-[grid-template-rows,opacity] duration-300 ease-in-out ${
+                    isDokumenPerjalananOpen
+                      ? "grid-rows-[1fr] opacity-100"
+                      : "grid-rows-[0fr] opacity-0"
+                  }`}
+                >
+                  <div className="overflow-hidden">
+                    <div className="ml-6 mt-1 flex flex-col gap-1 border-l border-[#1e2b43] pl-3 py-1">
+                      <Link
+                        href="/itinerary"
+                        className={`block px-3 py-2 rounded-lg text-sm transition-all duration-200 ${
+                          isActive("/itinerary")
+                            ? "text-white font-medium bg-[#1e2b43]/50"
+                            : "text-gray-400 hover:text-white hover:bg-[#1e2b43]/30"
+                        }`}
+                      >
+                        Itinerary
+                      </Link>
+                      <Link
+                        href="/dokumen-dokumen"
+                        className={`block px-3 py-2 rounded-lg text-sm transition-all duration-200 ${
+                          isActive("/dokumen-dokumen")
+                            ? "text-white font-medium bg-[#1e2b43]/50"
+                            : "text-gray-400 hover:text-white hover:bg-[#1e2b43]/30"
+                        }`}
+                      >
+                        Dokumen-Dokumen
+                      </Link>
+                    </div>
+                  </div>
+                </div>
               )}
-            </Link>
+            </div>
 
             {/* Riwayat Absensi (Submenu) */}
             <div className="relative">
