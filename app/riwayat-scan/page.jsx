@@ -6,6 +6,56 @@ import Topbar from "@/app/components/Topbar";
 import { supabase } from "@/lib/supabase";
 import * as XLSX from "xlsx";
 
+const parseNoUrutanValue = (raw) => {
+  if (raw == null) return null;
+  if (typeof raw === "number") {
+    return Number.isInteger(raw) && raw > 0 ? raw : null;
+  }
+  const trimmed = String(raw).trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const parsed = Number.parseInt(trimmed, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+};
+
+const extractScanOrderNumber = (item, isKoper) => {
+  const explicit = parseNoUrutanValue(item?.no_urutan);
+  if (explicit != null) return explicit;
+  const rawCode = isKoper ? item?.kode_koper : item?.passport_number;
+  return parseNoUrutanValue(rawCode);
+};
+
+const sortScanItems = (items, isKoper) => {
+  return [...(items || [])].sort((a, b) => {
+    const orderA = extractScanOrderNumber(a, isKoper);
+    const orderB = extractScanOrderNumber(b, isKoper);
+
+    if (orderA != null && orderB != null) {
+      if (orderA !== orderB) return orderA - orderB;
+    } else if (orderA != null) {
+      return -1;
+    } else if (orderB != null) {
+      return 1;
+    }
+
+    const codeA = String((isKoper ? a?.kode_koper : a?.passport_number) ?? "");
+    const codeB = String((isKoper ? b?.kode_koper : b?.passport_number) ?? "");
+    const codeCmp = codeA.localeCompare(codeB, undefined, {
+      numeric: true,
+      sensitivity: "base",
+    });
+    if (codeCmp !== 0) return codeCmp;
+
+    const timeA = String(a?.scanned_at ?? a?.created_at ?? "");
+    const timeB = String(b?.scanned_at ?? b?.created_at ?? "");
+    if (timeA !== timeB) return timeA.localeCompare(timeB);
+
+    return String(a?.kloter ?? "").localeCompare(String(b?.kloter ?? ""), undefined, {
+      numeric: true,
+      sensitivity: "base",
+    });
+  });
+};
+
 export default function RiwayatScanPage() {
   const [activeTab, setActiveTab] = useState("koper");
   const [dataKoper, setDataKoper] = useState([]);
@@ -71,8 +121,14 @@ export default function RiwayatScanPage() {
         if (filterKloter) {
           queryKoper = queryKoper.eq("kloter", filterKloter);
         }
-        const { data: resKoper } = await queryKoper.order("created_at", { ascending: false });
-        setDataKoper(resKoper || []);
+        let { data: resKoper, error: errKoper } = await queryKoper
+          .order("no_urutan", { ascending: true, nullsFirst: false })
+          .order("created_at", { ascending: true });
+        if (errKoper) {
+          const fallback = await queryKoper.order("created_at", { ascending: true });
+          resKoper = fallback.data;
+        }
+        setDataKoper(sortScanItems(resKoper || [], true));
       } else {
         let queryPaspor = supabase.from("passport_scans").select("*, profiles:scanned_by(id, username, role, email)");
         if (searchQuery.trim() !== "") {
@@ -85,8 +141,14 @@ export default function RiwayatScanPage() {
         if (filterKloter) {
           queryPaspor = queryPaspor.eq("kloter", filterKloter);
         }
-        const { data: resPaspor } = await queryPaspor.order("scanned_at", { ascending: false });
-        setDataPaspor(resPaspor || []);
+        let { data: resPaspor, error: errPaspor } = await queryPaspor
+          .order("no_urutan", { ascending: true, nullsFirst: false })
+          .order("scanned_at", { ascending: true });
+        if (errPaspor) {
+          const fallback = await queryPaspor.order("scanned_at", { ascending: true });
+          resPaspor = fallback.data;
+        }
+        setDataPaspor(sortScanItems(resPaspor || [], false));
       }
     } catch (err) {
       console.error("Error fetching data:", err.message);
@@ -101,13 +163,14 @@ export default function RiwayatScanPage() {
   }, [activeTab]);
 
   useEffect(() => {
+    setCurrentPage(1);
     setLoading(true);
     const delayDebounce = setTimeout(() => { fetchData(); }, 250);
 
     return () => clearTimeout(delayDebounce);
   }, [activeTab, searchQuery, filterTanggal, filterKloter]);
 
-  // Realtime subscription agar saat di-scan di mobile, tabel langsung terupdate
+  // Realtime subscription agar saat di-scan di mobile, tabel langsung terupdate & tetap berurutan
   useEffect(() => {
     const channel = supabase
       .channel("realtime-scan-updates")
@@ -124,7 +187,7 @@ export default function RiwayatScanPage() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [activeTab]);
+  }, [activeTab, searchQuery, filterTanggal, filterKloter]);
 
   const handleReset = () => {
     setSearchQuery("");
@@ -445,7 +508,16 @@ export default function RiwayatScanPage() {
                   <tr key={item.id || index} className="hover:bg-gray-50/60 transition-colors">
                     {activeTab === "koper" ? (
                       <>
-                        <td className="px-5 py-4 font-semibold text-gray-900 text-sm whitespace-nowrap">{item.kode_koper}</td>
+                        <td className="px-5 py-4 font-semibold text-gray-900 text-sm whitespace-nowrap">
+                          <div className="inline-flex items-center gap-2">
+                            {item.no_urutan != null && String(item.no_urutan) !== String(item.kode_koper ?? "").trim() && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                #{item.no_urutan}
+                              </span>
+                            )}
+                            <span>{item.kode_koper}</span>
+                          </div>
+                        </td>
                         <td className="px-5 py-4 text-gray-800 text-sm whitespace-nowrap">{item.nama_pemilik}</td>
                         <td className="px-5 py-4 text-gray-600 text-sm whitespace-nowrap">{item.nomor_telepon}</td>
                         <td className="px-5 py-4 font-semibold text-[#263754] text-sm whitespace-nowrap">
@@ -469,7 +541,16 @@ export default function RiwayatScanPage() {
                       </>
                     ) : (
                       <>
-                        <td className="px-5 py-4 font-semibold text-gray-900 text-sm whitespace-nowrap">{item.passport_number}</td>
+                        <td className="px-5 py-4 font-semibold text-gray-900 text-sm whitespace-nowrap">
+                          <div className="inline-flex items-center gap-2">
+                            {item.no_urutan != null && String(item.no_urutan) !== String(item.passport_number ?? "").trim() && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                #{item.no_urutan}
+                              </span>
+                            )}
+                            <span>{item.passport_number}</span>
+                          </div>
+                        </td>
                         <td className="px-5 py-4 text-gray-800 text-sm whitespace-nowrap">{item.owner_name}</td>
                         <td className="px-5 py-4 text-gray-600 text-sm whitespace-nowrap">{item.phone}</td>
                         <td className="px-5 py-4 font-semibold text-[#263754] text-sm whitespace-nowrap">
