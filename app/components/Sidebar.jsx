@@ -3,7 +3,7 @@ import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import Image from "next/image";
-import { TbScan, TbPlaneDeparture } from "react-icons/tb";
+import { TbScan, TbPlaneDeparture, TbRoute } from "react-icons/tb";
 import { LiaUserClockSolid } from "react-icons/lia";
 import { IoCalendarOutline } from "react-icons/io5";
 import { HiOutlineLightBulb } from "react-icons/hi";
@@ -42,7 +42,7 @@ export default function Sidebar() {
 
   // Submenu tertutup secara default, hanya terbuka otomatis jika halaman aktif saat ini berada di dalam submenu tersebut
   useEffect(() => {
-    setIsPenggunaOpen(isParentActive(["/tour-leader", "/muthawif"]));
+    setIsPenggunaOpen(isParentActive(["/tour-leader", "/muthawif", "/penilaian-petugas"]));
     setIsPersiapanOpen(isParentActive(["/persiapan-tour-leader", "/persiapan-umroh"]));
     setIsDokumenPerjalananOpen(isParentActive(["/itinerary", "/dokumen-dokumen"]));
     setIsAbsensiOpen(isParentActive(["/riwayat-absensi"]));
@@ -401,6 +401,7 @@ export default function Sidebar() {
                       items: [
                         { title: "Tour Leader", href: "/tour-leader" },
                         { title: "Muthawif", href: "/muthawif" },
+                        { title: "Penilaian Petugas", href: "/penilaian-petugas" },
                       ],
                     },
                     () => setIsPenggunaOpen(!isPenggunaOpen)
@@ -414,6 +415,7 @@ export default function Sidebar() {
                     items: [
                       { title: "Tour Leader", href: "/tour-leader" },
                       { title: "Muthawif", href: "/muthawif" },
+                      { title: "Penilaian Petugas", href: "/penilaian-petugas" },
                     ],
                   })
                 }
@@ -423,14 +425,14 @@ export default function Sidebar() {
                     ? "justify-center w-11 h-11 mx-auto"
                     : "w-full justify-between px-4 py-3"
                 } ${
-                  isParentActive(["/tour-leader", "/muthawif"])
+                  isParentActive(["/tour-leader", "/muthawif", "/penilaian-petugas"])
                     ? isCollapsed
                       ? "bg-[#1e2b43] text-white font-medium"
                       : "text-white font-medium"
                     : "text-gray-400 hover:text-white hover:bg-[#1e2b43]/50"
                 }`}
               >
-                {isCollapsed && isParentActive(["/tour-leader", "/muthawif"]) && (
+                {isCollapsed && isParentActive(["/tour-leader", "/muthawif", "/penilaian-petugas"]) && (
                   <div className="absolute left-0 top-1/2 -translate-y-1/2 h-6 w-1 bg-yellow-500 rounded-r-md"></div>
                 )}
                 <div
@@ -440,7 +442,7 @@ export default function Sidebar() {
                 >
                   <svg
                     className={`w-5 h-5 shrink-0 ${
-                      isParentActive(["/tour-leader", "/muthawif"])
+                      isParentActive(["/tour-leader", "/muthawif", "/penilaian-petugas"])
                         ? "text-yellow-500"
                         : "text-gray-400 group-hover:text-white"
                     }`}
@@ -464,7 +466,7 @@ export default function Sidebar() {
                     className={`w-4 h-4 shrink-0 transition-transform duration-300 ${
                       isPenggunaOpen ? "rotate-180" : "rotate-0"
                     } ${
-                      isParentActive(["/tour-leader", "/muthawif"])
+                      isParentActive(["/tour-leader", "/muthawif", "/penilaian-petugas"])
                         ? "text-yellow-500"
                         : "text-gray-400"
                     }`}
@@ -512,6 +514,16 @@ export default function Sidebar() {
                         }`}
                       >
                         Muthawif
+                      </Link>
+                      <Link
+                        href="/penilaian-petugas"
+                        className={`block px-3 py-2 rounded-lg text-sm transition-all duration-200 ${
+                          isActive("/penilaian-petugas")
+                            ? "text-white font-medium bg-[#1e2b43]/50"
+                            : "text-gray-400 hover:text-white hover:bg-[#1e2b43]/30"
+                        }`}
+                      >
+                        Penilaian Petugas
                       </Link>
                     </div>
                   </div>
@@ -1037,6 +1049,51 @@ export default function Sidebar() {
               />
               {!isCollapsed && (
                 <span className="truncate whitespace-nowrap">Riwayat Scan</span>
+              )}
+            </Link>
+
+            {/* Riwayat Perjalanan */}
+            <Link
+              href="/riwayat-perjalanan"
+              onMouseEnter={(e) =>
+                handleItemMouseEnter(e, {
+                  id: "riwayat-perjalanan",
+                  type: "tooltip",
+                  title: "Riwayat Perjalanan",
+                  isActive: isActive("/riwayat-perjalanan"),
+                })
+              }
+              onMouseLeave={handleItemMouseLeave}
+              className={`flex items-center rounded-lg font-medium text-sm transition-all duration-200 relative group ${
+                isCollapsed
+                  ? "justify-center w-11 h-11 mx-auto"
+                  : "gap-3 px-4 py-3"
+              } ${
+                isActive("/riwayat-perjalanan")
+                  ? "bg-[#1e2b43] text-white"
+                  : "text-gray-400 hover:text-white hover:bg-[#1e2b43]/50"
+              }`}
+            >
+              {isActive("/riwayat-perjalanan") && (
+                <div
+                  className={`absolute left-0 bg-yellow-500 rounded-r-md ${
+                    isCollapsed
+                      ? "top-1/2 -translate-y-1/2 h-6 w-1"
+                      : "top-0 bottom-0 w-1"
+                  }`}
+                ></div>
+              )}
+              <TbRoute
+                className={`w-5 h-5 shrink-0 ${
+                  isActive("/riwayat-perjalanan")
+                    ? "text-yellow-500"
+                    : "text-gray-400 group-hover:text-white"
+                }`}
+              />
+              {!isCollapsed && (
+                <span className="truncate whitespace-nowrap">
+                  Riwayat Perjalanan
+                </span>
               )}
             </Link>
 
