@@ -72,7 +72,6 @@ export async function updateTourLeaderAction(userId, formData) {
     };
   }
 
-  // 2. Update tabel profiles beserta kloter_id
   const { error: profileError } = await supabaseAdmin
     .from("profiles")
     .update({

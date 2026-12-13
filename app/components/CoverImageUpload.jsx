@@ -53,14 +53,7 @@ export default function CoverImageUpload({
 
   return (
     <div className="w-full">
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/*"
-        onChange={handleChange}
-        disabled={disabled}
-        className="hidden"
-      />
+      <input ref={fileInputRef} type="file" accept="image/*" onChange={handleChange} disabled={disabled} className="hidden" />
 
       {coverUrl ? (
         /* Preview utuh seluruh gambar saat sudah diupload */
@@ -73,7 +66,6 @@ export default function CoverImageUpload({
             />
           </div>
 
-          {/* Action Toolbar */}
           <div className="mt-3 flex items-center justify-between gap-2 pt-2 border-t border-gray-100">
             <span className="text-xs text-gray-500 font-medium flex items-center gap-1.5">
               <FiImage className="w-3.5 h-3.5 text-emerald-600" />
@@ -107,7 +99,6 @@ export default function CoverImageUpload({
           </div>
         </div>
       ) : (
-        /* Field input upload jika belum ada gambar */
         <div
           onClick={() => !disabled && fileInputRef.current?.click()}
           onDragOver={handleDragOver}
