@@ -1,20 +1,7 @@
 "use client";
 import React, { useRef, useState } from "react";
-import {
-  FiUploadCloud,
-  FiTrash2,
-  FiRefreshCw,
-  FiFileText,
-  FiExternalLink,
-} from "react-icons/fi";
-
-export default function PdfFileUpload({
-  pdfUrl,
-  pdfName,
-  onPdfChange,
-  onPdfRemove,
-  disabled = false,
-}) {
+import { FiUploadCloud, FiTrash2, FiRefreshCw, FiFileText, FiExternalLink, } from "react-icons/fi";
+export default function PdfFileUpload({ pdfUrl, pdfName, onPdfChange, onPdfRemove, disabled = false, }) {
   const fileInputRef = useRef(null);
   const [isDragging, setIsDragging] = useState(false);
 

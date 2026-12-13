@@ -8,7 +8,6 @@ import { LiaUserClockSolid } from "react-icons/lia";
 import { IoCalendarOutline } from "react-icons/io5";
 import { HiOutlineLightBulb } from "react-icons/hi";
 import { LuBookText } from "react-icons/lu";
-
 import { supabase } from "@/lib/supabase";
 import { useSidebar } from "@/app/context/SidebarContext";
 
@@ -31,8 +30,6 @@ export default function Sidebar() {
   const [nameInput, setNameInput] = useState("");
   const [isSavingName, setIsSavingName] = useState(false);
   const [copied, setCopied] = useState(false);
-
-  // State untuk flyout menu / tooltip saat sidebar diciutkan (collapsed)
   const [activeFlyout, setActiveFlyout] = useState(null);
   const flyoutTimeoutRef = useRef(null);
   const collapsedProfileRef = useRef(null);
@@ -257,11 +254,7 @@ export default function Sidebar() {
             isCollapsed ? "justify-center px-2" : "px-6 gap-3"
           }`}
         >
-          <Link
-            href="/dashboard"
-            className="flex items-center gap-3 overflow-hidden"
-            title="Retali Sistem"
-          >
+          <Link href="/dashboard" className="flex items-center gap-3 overflow-hidden" title="Retali Sistem" >
             <Image
               src="/logoretali-kuning.png"
               alt="Retali Logo"

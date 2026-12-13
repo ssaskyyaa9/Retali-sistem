@@ -1,14 +1,5 @@
 import React from "react";
-
-export default function PageHeader({
-  icon,
-  title,
-  description,
-  buttonText,
-  buttonIcon,
-  buttonOnClick,
-  buttonBgColor = "bg-[#1b3167] hover:bg-[#253247]",
-}) {
+export default function PageHeader({ icon, title, description, buttonText, buttonIcon, buttonOnClick, buttonBgColor = "bg-[#1b3167] hover:bg-[#253247]", }) {
   return (
     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
       {/* KIRI: Icon, Judul, Deskripsi */}
