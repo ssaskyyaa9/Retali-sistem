@@ -269,16 +269,18 @@ export default function ItineraryPage() {
   };
 
   const getDayCount = (item) => {
-    if (item.itinerary_days && item.itinerary_days.length > 0) {
-      return item.itinerary_days.length;
+    const daysFromRows = item.itinerary_days?.length || 0;
+
+    if (item.start_date && item.end_date) {
+      const start = parseSafeDate(item.start_date);
+      const end = parseSafeDate(item.end_date);
+      if (start && end && end >= start) {
+        const diffDays = Math.round((end - start) / (1000 * 60 * 60 * 24)) + 1;
+        return Math.max(diffDays, daysFromRows, 1);
+      }
     }
-    if (!item.start_date || !item.end_date) return 1;
-    const start = parseSafeDate(item.start_date);
-    const end = parseSafeDate(item.end_date);
-    if (!start || !end) return 1;
-    const diffTime = Math.abs(end - start);
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
-    return isNaN(diffDays) ? 1 : diffDays;
+
+    return daysFromRows > 0 ? daysFromRows : 1;
   };
 
   const isPublishedItem = (item) =>
@@ -504,11 +506,10 @@ export default function ItineraryPage() {
                         <td className="py-3.5 px-3 text-xs whitespace-nowrap">
                           <div className="inline-flex items-center gap-1.5">
                             <span
-                              className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
-                                penerima.isAll
+                              className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${penerima.isAll
                                   ? "bg-indigo-50 text-indigo-600 border border-indigo-200/60"
                                   : "bg-slate-100 text-slate-600 border border-slate-200/70"
-                              }`}
+                                }`}
                             >
                               <FiUsers className="w-3.5 h-3.5" />
                             </span>
@@ -862,11 +863,10 @@ export default function ItineraryPage() {
       {toast.show && (
         <div className="fixed top-6 right-6 z-50">
           <div
-            className={`px-4 py-3 rounded-xl shadow-lg border flex items-center gap-2.5 text-xs font-semibold ${
-              toast.type === "error"
+            className={`px-4 py-3 rounded-xl shadow-lg border flex items-center gap-2.5 text-xs font-semibold ${toast.type === "error"
                 ? "bg-rose-50 border-rose-200 text-rose-800"
                 : "bg-emerald-50 border-emerald-200 text-emerald-800"
-            }`}
+              }`}
           >
             {toast.type === "error" ? (
               <FiAlertCircle className="w-4 h-4 text-rose-600 shrink-0" />

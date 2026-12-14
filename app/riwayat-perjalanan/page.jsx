@@ -3,317 +3,29 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Topbar from "@/app/components/Topbar";
 import { supabase } from "@/lib/supabase";
-import { TbRoute, TbSearch, TbLink, TbCheck, TbEye, TbX, TbUsers, TbStar, TbMessageDots, TbRefresh, TbLoader2, } from "react-icons/tb";
+import {
+  TbRoute,
+  TbSearch,
+  TbLink,
+  TbCheck,
+  TbEye,
+  TbX,
+  TbUsers,
+  TbStar,
+  TbMessageDots,
+  TbRefresh,
+  TbLoader2,
+} from "react-icons/tb";
 
 const FORM_LINK_CONTOH = "https://forms.gle/5za5zDziAxoZBv6V8";
-
-const MOCK_RIWAYAT_10 = [
-  {
-    id: "1",
-    nama_jamaah: "Haura azzah nabila",
-    paket_umroh: "Umrah Cerdas Go 3 - 11 Juli 2025 (Ustadz Arif & Ustadz Mahatir)",
-    usia: "< 30 Tahun",
-    jenis_kelamin: "Perempuan",
-    petugas: "Ustadz Arif & Ustadz Mahatir",
-    tanggal_isi: "2025-07-08T10:58:52+07:00",
-    skor_keseluruhan: 5,
-    skor_manasik: 5,
-    skor_tl: 5,
-    catatan_tl: "Kelebihan nya selalu ada saat di butuhkan",
-    skor_muthawif: 5,
-    catatan_muthawif: "Kelebihan menerangkan materi secara jelas",
-    skor_hotel_madinah: 5,
-    skor_hotel_mekkah: 5,
-    skor_makan_madinah: 5,
-    skor_makan_mekkah: 4,
-    skor_transportasi: 5,
-    skor_keberangkatan: 5,
-    sesuai_ekspektasi: "Iya",
-    rekomendasi: "Iya",
-    ikut_kembali: "Iya",
-    ibadah_terbimbing: "Ya",
-    pengalaman_spiritual: "Dapat ilmu baru",
-    ilmu_baru: "Banyak",
-    hal_disukai: "Kekompakan",
-    perlu_diperbaiki: "-",
-    saran_travel: "Tidak ada",
-  },
-  {
-    id: "2",
-    nama_jamaah: "Pandji Bagus Satyawira",
-    paket_umroh: "Umrah Cerdas Go 3 - 11 Juli 2025 (Ustadz Arif & Ustadz Mahatir)",
-    usia: "50 Tahun",
-    jenis_kelamin: "Laki-laki",
-    petugas: "Ustadz Arif & Ustadz Mahatir",
-    tanggal_isi: "2025-07-08T11:16:34+07:00",
-    skor_keseluruhan: 4,
-    skor_manasik: 5,
-    skor_tl: 5,
-    catatan_tl: "komunikatif dan sangat membantu",
-    skor_muthawif: 5,
-    catatan_muthawif: "penjelasannya bagus n komunikatif",
-    skor_hotel_madinah: 5,
-    skor_hotel_mekkah: 3,
-    skor_makan_madinah: 5,
-    skor_makan_mekkah: 4,
-    skor_transportasi: 4,
-    skor_keberangkatan: 5,
-    sesuai_ekspektasi: "Iya",
-    rekomendasi: "Iya",
-    ikut_kembali: "Iya",
-    ibadah_terbimbing: "Ya",
-    pengalaman_spiritual: "bisa sholat di masjid nabahi dan melihat langsing ka'bah",
-    ilmu_baru: "semoga menjadi penyemangat dalam kehidupan dan bisa menjafi lebih baik setelah kepulangan di indonesia",
-    hal_disukai: "dapat beribadah lebih baik",
-    perlu_diperbaiki: "menyiapkan rencana cadangan bila ada hal yg tidak sesuai rencana",
-    saran_travel: "semoga semakin baik",
-  },
-  {
-    id: "3",
-    nama_jamaah: "Hamba Allah",
-    paket_umroh: "Umrah Cerdas Go 3 - 11 Juli 2025 (Ustadz Arif & Ustadz Mahatir)",
-    usia: "< 30 Tahun",
-    jenis_kelamin: "Perempuan",
-    petugas: "Ustadz Arif & Ustadz Mahatir",
-    tanggal_isi: "2025-07-08T11:19:35+07:00",
-    skor_keseluruhan: 5,
-    skor_manasik: 5,
-    skor_tl: 5,
-    catatan_tl: "Perhatian",
-    skor_muthawif: 4,
-    catatan_muthawif: "Perhatian kpd seluruh jamaah",
-    skor_hotel_madinah: 5,
-    skor_hotel_mekkah: 3,
-    skor_makan_madinah: 5,
-    skor_makan_mekkah: 3,
-    skor_transportasi: 4,
-    skor_keberangkatan: 4,
-    sesuai_ekspektasi: "Iya",
-    rekomendasi: "Iya",
-    ikut_kembali: "Iya",
-    ibadah_terbimbing: "Ya",
-    pengalaman_spiritual: "Ada",
-    ilmu_baru: "Belajar sabar dan bersyukur",
-    hal_disukai: "Selurus ibadah nya",
-    perlu_diperbaiki: "Dri hotel makkah ke terminal bus lumayan jauh dan jalan yg naik turun",
-    saran_travel: "-",
-  },
-  {
-    id: "4",
-    nama_jamaah: "Prabu sadad",
-    paket_umroh: "Umrah Cerdas Go 3 - 11 Juli 2025 (Ustadz Arif & Ustadz Mahatir)",
-    usia: "< 30 Tahun",
-    jenis_kelamin: "Laki-laki",
-    petugas: "Ustadz Arif & Ustadz Mahatir",
-    tanggal_isi: "2025-07-08T11:26:44+07:00",
-    skor_keseluruhan: 4,
-    skor_manasik: 5,
-    skor_tl: 5,
-    catatan_tl: "Kelebihannya ialah ust muthawif yg cepat tanggap",
-    skor_muthawif: 5,
-    catatan_muthawif: "Kelebihannya ialah cepat tanggap dan peduli terhadap jamaah",
-    skor_hotel_madinah: 5,
-    skor_hotel_mekkah: 2,
-    skor_makan_madinah: 5,
-    skor_makan_mekkah: 4,
-    skor_transportasi: 3,
-    skor_keberangkatan: 5,
-    sesuai_ekspektasi: "Iya",
-    rekomendasi: "Iya",
-    ikut_kembali: "Iya",
-    ibadah_terbimbing: "Ya",
-    pengalaman_spiritual: "Ada",
-    ilmu_baru: "",
-    hal_disukai: "Banyak ibadah",
-    perlu_diperbaiki: "Jangan pesan hotel yg jauh dari masjidil haram/nabawi",
-    saran_travel: "",
-  },
-  {
-    id: "5",
-    nama_jamaah: "Budi farizal",
-    paket_umroh: "Umrah Cerdas Go 3 - 11 Juli 2025 (Ustadz Arif & Ustadz Mahatir)",
-    usia: "30-50 Tahun",
-    jenis_kelamin: "Laki-laki",
-    petugas: "Ustadz Arif & Ustadz Mahatir",
-    tanggal_isi: "2025-07-08T11:33:50+07:00",
-    skor_keseluruhan: 5,
-    skor_manasik: 5,
-    skor_tl: 5,
-    catatan_tl: "Alhamdulillah tdk ada kurang, mantap, sangat rekomended",
-    skor_muthawif: 5,
-    catatan_muthawif: "Kelebihan muthawwif, bisa bahasa arab dengan lancar",
-    skor_hotel_madinah: 5,
-    skor_hotel_mekkah: 4,
-    skor_makan_madinah: 5,
-    skor_makan_mekkah: 4,
-    skor_transportasi: 4,
-    skor_keberangkatan: 4,
-    sesuai_ekspektasi: "Iya",
-    rekomendasi: "Iya",
-    ikut_kembali: "Iya",
-    ibadah_terbimbing: "Ya",
-    pengalaman_spiritual: "Muthawwif menjelaskan perjuangan Rasulullah serta sahabatnya",
-    ilmu_baru: "Tidak semua ibadah harus dipaksakan dg hawa nafsu",
-    hal_disukai: "Mendengar muthawwif bercerita tentang sirah atau sejarah",
-    perlu_diperbaiki: "Retali sangat memuaskan tp semoga bs berkembang diberbagai provinsi",
-    saran_travel: "Smg bs bertahan dg identitas sunnah nya",
-  },
-  {
-    id: "6",
-    nama_jamaah: "Zarma astuti",
-    paket_umroh: "Umrah Cerdas Go 3 - 11 Juli 2025 (Ustadz Arif & Ustadz Mahatir)",
-    usia: "30-50 Tahun",
-    jenis_kelamin: "Perempuan",
-    petugas: "Ustadz Arif & Ustadz Mahatir",
-    tanggal_isi: "2025-07-08T11:51:43+07:00",
-    skor_keseluruhan: 5,
-    skor_manasik: 5,
-    skor_tl: 5,
-    catatan_tl: "Pandai berbahasa arab",
-    skor_muthawif: 5,
-    catatan_muthawif: "Pandai bahasa Arab dan luas ilmunya",
-    skor_hotel_madinah: 5,
-    skor_hotel_mekkah: 4,
-    skor_makan_madinah: 5,
-    skor_makan_mekkah: 4,
-    skor_transportasi: 5,
-    skor_keberangkatan: 5,
-    sesuai_ekspektasi: "Iya",
-    rekomendasi: "Iya",
-    ikut_kembali: "Iya",
-    ibadah_terbimbing: "Ya",
-    pengalaman_spiritual: "Penyampaiannya sesuai sunnah",
-    ilmu_baru: "Penjelasan perjuangan Rasulullah serta sejarah sahabat",
-    hal_disukai: "Penyampain muthowwif berkaitan sirah-sirah para sahabat",
-    perlu_diperbaiki: "Tingkatkan lagi cabang retali disetiap provinsi serta media sosial",
-    saran_travel: "Pertahakan pelayanan dan sllu menjaga kualitas",
-  },
-  {
-    id: "7",
-    nama_jamaah: "Syarifah binti ruhim abas",
-    paket_umroh: "Umrah Cerdas Go 3 - 11 Juli 2025 (Ustadz Arif & Ustadz Mahatir)",
-    usia: "50 Tahun",
-    jenis_kelamin: "Perempuan",
-    petugas: "Ustadz Arif & Ustadz Mahatir",
-    tanggal_isi: "2025-07-08T12:52:49+07:00",
-    skor_keseluruhan: 5,
-    skor_manasik: 5,
-    skor_tl: 5,
-    catatan_tl: "Mantap, pandai bahasa arab",
-    skor_muthawif: 5,
-    catatan_muthawif: "Pandai bahasa arab dan luas pengetahuannya",
-    skor_hotel_madinah: 5,
-    skor_hotel_mekkah: 4,
-    skor_makan_madinah: 5,
-    skor_makan_mekkah: 4,
-    skor_transportasi: 5,
-    skor_keberangkatan: 5,
-    sesuai_ekspektasi: "Iya",
-    rekomendasi: "Iya",
-    ikut_kembali: "Iya",
-    ibadah_terbimbing: "Ya",
-    pengalaman_spiritual: "Ceramah dan caranya bagus",
-    ilmu_baru: "Paham akan sunnah sesuai tuntunan Rasulullah",
-    hal_disukai: "Sirah dan nasihat setiap perjalanan",
-    perlu_diperbaiki: "Tingkat dan pertahankan selalu pelayanan",
-    saran_travel: "Tumbuhlah dan berkembang di tengah persaingan trevel non sunnah",
-  },
-  {
-    id: "8",
-    nama_jamaah: "Hanafi",
-    paket_umroh: "Umrah Cerdas Go 3 - 11 Juli 2025 (Ustadz Arif & Ustadz Mahatir)",
-    usia: "50 Tahun",
-    jenis_kelamin: "Laki-laki",
-    petugas: "Ustadz Arif & Ustadz Mahatir",
-    tanggal_isi: "2025-07-09T10:22:30+07:00",
-    skor_keseluruhan: 5,
-    skor_manasik: 5,
-    skor_tl: 5,
-    catatan_tl: "alhamdulillah sangat baik sekali kerjasamanya",
-    skor_muthawif: 5,
-    catatan_muthawif: "in syaa alloh baik sekali",
-    skor_hotel_madinah: 5,
-    skor_hotel_mekkah: 5,
-    skor_makan_madinah: 5,
-    skor_makan_mekkah: 5,
-    skor_transportasi: 5,
-    skor_keberangkatan: 5,
-    sesuai_ekspektasi: "Iya",
-    rekomendasi: "Iya",
-    ikut_kembali: "Iya",
-    ibadah_terbimbing: "Ya",
-    pengalaman_spiritual: "alhamdulillah ya alloh semua berjln baik",
-    ilmu_baru: "bnyk sekalian",
-    hal_disukai: "kerjasamanya luar biasa baik sekali",
-    perlu_diperbaiki: "tidak ada",
-    saran_travel: "alhamdulillah semoga semakin istiqomah dlm kebaikan",
-  },
-  {
-    id: "9",
-    nama_jamaah: "Yayan Mulyana",
-    paket_umroh: "Umrah Cerdas Go 3 - 11 Juli 2025 (Ustadz Arif & Ustadz Mahatir)",
-    usia: "30-50 Tahun",
-    jenis_kelamin: "Laki-laki",
-    petugas: "Ustadz Arif & Ustadz Mahatir",
-    tanggal_isi: "2025-07-09T10:31:54+07:00",
-    skor_keseluruhan: 5,
-    skor_manasik: 5,
-    skor_tl: 5,
-    catatan_tl: "Kelebihan : sopan, baik, sangat membantu jamaah",
-    skor_muthawif: 5,
-    catatan_muthawif: "Kelebihan : pengetahuannya luas, berilmu, sopan, baik",
-    skor_hotel_madinah: 5,
-    skor_hotel_mekkah: 4,
-    skor_makan_madinah: 5,
-    skor_makan_mekkah: 5,
-    skor_transportasi: 4,
-    skor_keberangkatan: 5,
-    sesuai_ekspektasi: "Iya",
-    rekomendasi: "Iya",
-    ikut_kembali: "Iya",
-    ibadah_terbimbing: "Ya",
-    pengalaman_spiritual: "Satu hari full yg hanya ke masjid",
-    ilmu_baru: "Menambah ilmu tentang sejarah Islam saat city tour",
-    hal_disukai: "Masjid Nabawi dan masjidil harom",
-    perlu_diperbaiki: "Jumlah hari perjalanan umrohnya dari 9 hari ke 11 hari",
-    saran_travel: "Sudah ok",
-  },
-  {
-    id: "10",
-    nama_jamaah: "Susana Balik",
-    paket_umroh: "Umrah Cerdas Go 3 - 11 Juli 2025 (Ustadz Arif & Ustadz Mahatir)",
-    usia: "50 Tahun",
-    jenis_kelamin: "Perempuan",
-    petugas: "Ustadz Arif & Ustadz Mahatir",
-    tanggal_isi: "2025-07-09T10:41:11+07:00",
-    skor_keseluruhan: 5,
-    skor_manasik: 4,
-    skor_tl: 5,
-    catatan_tl: "Sangat perhatian terutama untuk yg sudah sepuh seperti saya.",
-    skor_muthawif: 5,
-    catatan_muthawif: "Tidak kaku dlm sikap dan dlm memberi penjelasan",
-    skor_hotel_madinah: 5,
-    skor_hotel_mekkah: 4,
-    skor_makan_madinah: 5,
-    skor_makan_mekkah: 4,
-    skor_transportasi: 4,
-    skor_keberangkatan: 5,
-    sesuai_ekspektasi: "Iya",
-    rekomendasi: "Iya",
-    ikut_kembali: "Iya",
-    ibadah_terbimbing: "Ya",
-    pengalaman_spiritual: "Di Mekkah saya bisa menyelesaikan tawaf dan sa'i dengan lancar",
-    ilmu_baru: "Selalu berbuat baik meskipun pada orang yang tidak anda kenal",
-    hal_disukai: "Suasana dan teman2 yg baik.",
-    perlu_diperbaiki: "Transportasi ke Masjidil haram.",
-    saran_travel: "Sampai saat ini semua baik.",
-  },
-];
+const SUPABASE_TABLE = "tour_leader_surveys_1447";
 
 const toNumber = (val) => {
   if (typeof val === "number") return Number.isFinite(val) ? val : 0;
   if (typeof val === "string") {
-    const cleaned = Number(val.replace(",", ".").trim());
+    const match = val.replace(",", ".").match(/(\d+(\.\d+)?)/);
+    if (!match) return 0;
+    const cleaned = Number(match[1]);
     return Number.isFinite(cleaned) ? cleaned : 0;
   }
   return 0;
@@ -325,133 +37,249 @@ const extractPetugasDariPaket = (paket) => {
   return match ? match[1].trim() : "";
 };
 
+const pickField = (raw, answers, keys, fallback = "") => {
+  for (const key of keys) {
+    if (
+      raw &&
+      Object.prototype.hasOwnProperty.call(raw, key) &&
+      raw[key] !== undefined &&
+      raw[key] !== null &&
+      String(raw[key]).trim() !== ""
+    ) {
+      return raw[key];
+    }
+  }
+  if (answers && typeof answers === "object") {
+    for (const key of keys) {
+      if (
+        Object.prototype.hasOwnProperty.call(answers, key) &&
+        answers[key] !== undefined &&
+        answers[key] !== null &&
+        String(answers[key]).trim() !== ""
+      ) {
+        return answers[key];
+      }
+    }
+  }
+  return fallback;
+};
+
 const normalizeRow = (raw, idx) => {
-  const namaJamaah = raw.nama_jamaah ?? raw["Nama Jamaah"] ?? "";
-  const paketUmrah =
-    raw.paket_umroh ?? raw["Paket Umrah"] ?? raw["Paket Umrah "] ?? "";
-  const usia = raw.usia ?? raw["Usia"] ?? "";
-  const jenisKelamin = raw.jenis_kelamin ?? raw["Jenis Kelamin"] ?? "";
+  let answers = {};
+  if (raw?.answers && typeof raw.answers === "object") {
+    answers = raw.answers;
+  } else if (typeof raw?.answers === "string") {
+    try {
+      answers = JSON.parse(raw.answers);
+    } catch {
+      answers = {};
+    }
+  }
+
+  const namaJamaah = pickField(raw, answers, [
+    "nama_jamaah",
+    "Nama Jamaah",
+  ]);
+  const paketUmrah = pickField(raw, answers, [
+    "paket_umroh",
+    "Paket Umrah",
+    "Paket Umrah ",
+  ]);
+  const usia = pickField(raw, answers, ["usia", "Usia"]);
+  const jenisKelamin = pickField(raw, answers, [
+    "jenis_kelamin",
+    "Jenis Kelamin",
+  ]);
   const petugas =
-    raw.petugas ?? raw["Petugas"] ?? extractPetugasDariPaket(paketUmrah);
+    pickField(raw, answers, [
+      "petugas",
+      "Petugas",
+      "tour_leader",
+      "muthawif",
+      "muthawwif",
+    ]) || extractPetugasDariPaket(paketUmrah);
+  const seasonLabel = pickField(raw, answers, ["season_label"], "1447 H");
+  const responseTimestamp = pickField(raw, answers, [
+    "created_at",
+    "response_timestamp",
+    "tanggal_isi",
+    "Timestamp",
+  ]);
 
-  const skorKeseluruhan =
-    raw.skor_keseluruhan ??
-    raw[
-      "1. Bagaimana kepuasan Anda terhadap pelayanan Umrah secara keseluruhan?"
-    ] ??
-    0;
-  const skorManasik =
-    raw.skor_manasik ??
-    raw["2. Pelaksanaan manasik sebelum keberangkatan"] ??
-    0;
-  const skorTl =
-    raw.skor_tl ??
-    raw[
-      "3. Bagaimana penilaian Anda terhadap Pelayanan dan profesionalisme Tour Leader kami?"
-    ] ??
-    0;
-  const catatanTl =
-    raw.catatan_tl ??
-    raw["3.2 Apa Kelebihan dan Kekurangan Tour Leader Kami ?"] ??
-    "";
-  const skorMuthawif =
-    raw.skor_muthawif ??
-    raw[
-      "4. Bagaimana penilaian Anda terhadap Pelayanan dan profesionalisme Muthawwif?"
-    ] ??
-    0;
-  const catatanMuthawif =
-    raw.catatan_muthawif ??
-    raw["4.2 Apa Kelebihan dan Kekurangan Muthawwif Kami ?"] ??
-    "";
-  const skorHotelMadinah =
-    raw.skor_hotel_madinah ??
-    raw[
-      "5. Bagaimana penilaian Anda terhadap kebersihan dan fasilitas hotel Madinah ?"
-    ] ??
-    0;
-  const skorHotelMekkah =
-    raw.skor_hotel_mekkah ??
-    raw[
-      "6. Bagaimana penilaian Anda terhadap kebersihan dan fasilitas hotel Mekkah?"
-    ] ??
-    0;
-  const skorMakanMadinah =
-    raw.skor_makan_madinah ??
-    raw[
-      "7. Bagaimana penilaian Anda terhadap Makanan yang di sajikan di Hotel Madinah ?"
-    ] ??
-    0;
-  const skorMakanMekkah =
-    raw.skor_makan_mekkah ??
-    raw[
-      "8. Bagaimana penilaian Anda terhadap Makanan yang di sajikan di Hotel Mekkah ?"
-    ] ??
-    0;
-  const skorTransportasi =
-    raw.skor_transportasi ??
-    raw[
-      "9. Transportasi & mobilisasi (Pesawat, bus, jadwal tepat waktu)"
-    ] ??
-    0;
-  const skorKeberangkatan =
-    raw.skor_keberangkatan ??
-    raw["10. Proses keberangkatan & kepulangan"] ??
-    0;
+  const skorKeseluruhan = pickField(
+    raw,
+    answers,
+    [
+      "q1_kepuasan",
+      "skor_keseluruhan",
+      "1. Bagaimana kepuasan Anda terhadap pelayanan Umrah secara keseluruhan?",
+    ],
+    0
+  );
+  const skorManasik = pickField(
+    raw,
+    answers,
+    [
+      "q2_manasik",
+      "skor_manasik",
+      "2. Pelaksanaan manasik sebelum keberangkatan",
+    ],
+    0
+  );
+  const skorTl = pickField(
+    raw,
+    answers,
+    [
+      "q3_tour_leader",
+      "skor_tl",
+      "3. Bagaimana penilaian Anda terhadap Pelayanan dan profesionalisme Tour Leader kami?",
+    ],
+    0
+  );
+  const catatanTl = pickField(raw, answers, [
+    "q3_2_kelebihan_kekurangan_tl",
+    "catatan_tl",
+    "3.2 Apa Kelebihan dan Kekurangan Tour Leader Kami ?",
+  ]);
+  const skorMuthawif = pickField(
+    raw,
+    answers,
+    [
+      "q4_muthawwif",
+      "q4_muthawif",
+      "skor_muthawif",
+      "4. Bagaimana penilaian Anda terhadap Pelayanan dan profesionalisme Muthawwif?",
+    ],
+    0
+  );
+  const catatanMuthawif = pickField(raw, answers, [
+    "q4_2_kelebihan_kekurangan_muthawwif",
+    "q4_2_kelebihan_kekurangan_muthawif",
+    "catatan_muthawif",
+    "4.2 Apa Kelebihan dan Kekurangan Muthawwif Kami ?",
+  ]);
+  const skorHotelMadinah = pickField(
+    raw,
+    answers,
+    [
+      "q5_hotel_madinah",
+      "skor_hotel_madinah",
+      "5. Bagaimana penilaian Anda terhadap kebersihan dan fasilitas hotel Madinah ?",
+    ],
+    0
+  );
+  const skorHotelMekkah = pickField(
+    raw,
+    answers,
+    [
+      "q6_hotel_mekkah",
+      "skor_hotel_mekkah",
+      "6. Bagaimana penilaian Anda terhadap kebersihan dan fasilitas hotel Mekkah?",
+    ],
+    0
+  );
+  const skorMakanMadinah = pickField(
+    raw,
+    answers,
+    [
+      "q7_makan_madinah",
+      "q7_makanan_madinah",
+      "skor_makan_madinah",
+      "7. Bagaimana penilaian Anda terhadap Makanan yang di sajikan di Hotel Madinah ?",
+    ],
+    0
+  );
+  const skorMakanMekkah = pickField(
+    raw,
+    answers,
+    [
+      "q8_makan_mekkah",
+      "q8_makanan_mekkah",
+      "skor_makan_mekkah",
+      "8. Bagaimana penilaian Anda terhadap Makanan yang di sajikan di Hotel Mekkah ?",
+    ],
+    0
+  );
+  const skorTransportasi = pickField(
+    raw,
+    answers,
+    [
+      "q9_transportasi",
+      "q9_transportasi_mobilisasi",
+      "skor_transportasi",
+      "9. Transportasi & mobilisasi (Pesawat, bus, jadwal tepat waktu)",
+    ],
+    0
+  );
+  const skorKeberangkatan = pickField(
+    raw,
+    answers,
+    [
+      "q10_keberangkatan",
+      "q10_keberangkatan_kepulangan",
+      "skor_keberangkatan",
+      "10. Proses keberangkatan & kepulangan",
+    ],
+    0
+  );
 
-  const sesuaiEkspektasi =
-    raw.sesuai_ekspektasi ??
-    raw["11. Apakah perjalanan umrah ini sesuai dengan ekspektasi Anda?"] ??
-    "";
-  const rekomendasi =
-    raw.rekomendasi ??
-    raw[
-      "12,  Apakah Anda bersedia merekomendasikan travel ini kepada orang lain?"
-    ] ??
-    "";
-  const ikutKembali =
-    raw.ikut_kembali ??
-    raw[
-      "13. Apakah Anda bersedia ikut kembali bersama travel ini jika berumrah/haji lagi?"
-    ] ??
-    "";
-  const ibadahTerbimbing =
-    raw.ibadah_terbimbing ??
-    raw["1. Apakah Anda merasa ibadah umrah terbimbing dengan baik?"] ??
-    "";
-  const pengalamanSpiritual =
-    raw.pengalaman_spiritual ??
-    raw[
-      "2. Adakah pengalaman spiritual yang paling berkesan selama perjalanan ini?"
-    ] ??
-    "";
-  const ilmuBaru =
-    raw.ilmu_baru ??
-    raw[
-      "3. Apa pelajaran atau ilmu baru yang Anda dapat selama perjalanan umrah ini?"
-    ] ??
-    "";
-  const halDisukai =
-    raw.hal_disukai ??
-    raw["1. Apa hal yang paling Anda sukai dari perjalanan ini?"] ??
-    "";
-  const perluDiperbaiki =
-    raw.perlu_diperbaiki ??
-    raw[
-      "2. Apa hal yang menurut Anda perlu diperbaiki atau ditingkatkan?"
-    ] ??
-    "";
-  const saranTravel =
-    raw.saran_travel ?? raw["3. Saran tambahan untuk Travel?"] ?? "";
+  const sesuaiEkspektasi = pickField(raw, answers, [
+    "q11_sesuai_ekspektasi",
+    "sesuai_ekspektasi",
+    "11. Apakah perjalanan umrah ini sesuai dengan ekspektasi Anda?",
+  ]);
+  const rekomendasi = pickField(raw, answers, [
+    "q12_rekomendasi",
+    "rekomendasi",
+    "12,  Apakah Anda bersedia merekomendasikan travel ini kepada orang lain?",
+  ]);
+  const ikutKembali = pickField(raw, answers, [
+    "q13_ikut_kembali",
+    "ikut_kembali",
+    "13. Apakah Anda bersedia ikut kembali bersama travel ini jika berumrah/haji lagi?",
+  ]);
+  const ibadahTerbimbing = pickField(raw, answers, [
+    "ibadah_terbimbing",
+    "q14_ibadah_terbimbing",
+    "1. Apakah Anda merasa ibadah umrah terbimbing dengan baik?",
+  ]);
+  const pengalamanSpiritual = pickField(raw, answers, [
+    "pengalaman_spiritual",
+    "q15_pengalaman_spiritual",
+    "2. Adakah pengalaman spiritual yang paling berkesan selama perjalanan ini?",
+  ]);
+  const ilmuBaru = pickField(raw, answers, [
+    "ilmu_baru",
+    "q16_ilmu_baru",
+    "3. Apa pelajaran atau ilmu baru yang Anda dapat selama perjalanan umrah ini?",
+  ]);
+  const halDisukai = pickField(raw, answers, [
+    "hal_disukai",
+    "q17_hal_disukai",
+    "1. Apa hal yang paling Anda sukai dari perjalanan ini?",
+  ]);
+  const perluDiperbaiki = pickField(raw, answers, [
+    "perlu_diperbaiki",
+    "q18_perlu_diperbaiki",
+    "2. Apa hal yang menurut Anda perlu diperbaiki atau ditingkatkan?",
+  ]);
+  const saranTravel = pickField(raw, answers, [
+    "saran_travel",
+    "q19_saran_travel",
+    "saran_tambahan",
+    "3. Saran tambahan untuk Travel?",
+  ]);
 
   return {
-    id: raw.id ?? String(idx + 1),
+    id: raw?.id ?? `${idx + 1}`,
     nama_jamaah: namaJamaah,
     paket_umroh: paketUmrah,
     usia,
     jenis_kelamin: jenisKelamin,
     petugas,
-    tanggal_isi: raw.tanggal_isi ?? raw.Timestamp ?? "",
+    season_label: seasonLabel,
+    response_timestamp: responseTimestamp,
+    tanggal_isi: responseTimestamp,
     skor_keseluruhan: skorKeseluruhan,
     skor_manasik: skorManasik,
     skor_tl: skorTl,
@@ -497,8 +325,9 @@ const getRataRataItem = (item) => {
 };
 
 export default function RiwayatPerjalananPage() {
-  const [dataList, setDataList] = useState(MOCK_RIWAYAT_10);
+  const [dataList, setDataList] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState("");
 
   const [selectedPaket, setSelectedPaket] = useState("ALL");
   const [selectedPetugas, setSelectedPetugas] = useState("ALL");
@@ -509,20 +338,36 @@ export default function RiwayatPerjalananPage() {
   useEffect(() => {
     async function fetchRiwayat() {
       setLoading(true);
+      setFetchError("");
       try {
-        const { data, error } = await supabase
-          .from("riwayat_perjalanan")
+        let { data, error } = await supabase
+          .from(SUPABASE_TABLE)
           .select("*")
+          .order("created_at", { ascending: false })
           .limit(1000);
 
-        if (!error && Array.isArray(data) && data.length > 0) {
+        if (error) {
+          const fallback = await supabase
+            .from(SUPABASE_TABLE)
+            .select("*")
+            .limit(1000);
+          data = fallback.data;
+          error = fallback.error;
+        }
+
+        if (error) {
+          console.error("Error mengambil data dari Supabase:", error);
+          setFetchError(error.message || "Gagal mengambil data dari Supabase.");
+          setDataList([]);
+        } else if (Array.isArray(data)) {
           setDataList(data.map((row, idx) => normalizeRow(row, idx)));
         } else {
-          setDataList(MOCK_RIWAYAT_10.map((row, idx) => normalizeRow(row, idx)));
+          setDataList([]);
         }
       } catch (err) {
         console.error("Gagal memuat riwayat perjalanan:", err);
-        setDataList(MOCK_RIWAYAT_10.map((row, idx) => normalizeRow(row, idx)));
+        setFetchError("Terjadi kesalahan saat memuat data dari Supabase.");
+        setDataList([]);
       } finally {
         setLoading(false);
       }
@@ -608,6 +453,7 @@ export default function RiwayatPerjalananPage() {
         item.usia,
         item.jenis_kelamin,
         item.petugas,
+        item.season_label,
         item.hal_disukai,
         item.perlu_diperbaiki,
         item.saran_travel,
@@ -793,6 +639,12 @@ export default function RiwayatPerjalananPage() {
           </button>
         </div>
 
+        {fetchError && (
+          <div className="mb-4 px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+            {fetchError}
+          </div>
+        )}
+
         <div className="bg-white rounded-xl shadow-xs border border-slate-200 overflow-hidden">
           <div className="w-full overflow-hidden">
             <table className="w-full table-fixed text-left border-collapse">
@@ -812,12 +664,12 @@ export default function RiwayatPerjalananPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200/80 text-xs sm:text-sm text-[#263754]">
-                {loading && filteredData.length === 0 ? (
+                {loading ? (
                   <tr>
                     <td colSpan={9} className="px-5 py-12 text-center">
                       <div className="inline-flex items-center gap-2 text-[#263754]/70 text-xs">
                         <TbLoader2 className="w-5 h-5 animate-spin text-[#263754]" />
-                        <span>Memuat data...</span>
+                        <span>Memuat data dari Supabase...</span>
                       </div>
                     </td>
                   </tr>
@@ -827,7 +679,7 @@ export default function RiwayatPerjalananPage() {
                       colSpan={9}
                       className="px-5 py-10 text-center text-[#263754]/60 text-xs sm:text-sm"
                     >
-                      Tidak ada data yang sesuai filter.
+                      Tidak ada data di tabel {SUPABASE_TABLE} yang sesuai filter.
                     </td>
                   </tr>
                 ) : (
@@ -895,6 +747,9 @@ export default function RiwayatPerjalananPage() {
                 </h3>
                 <p className="text-xs text-slate-300 mt-0.5">
                   {selectedDetail.paket_umroh || "-"}
+                  {selectedDetail.season_label
+                    ? ` • Season ${selectedDetail.season_label}`
+                    : ""}
                 </p>
               </div>
               <button
@@ -907,7 +762,6 @@ export default function RiwayatPerjalananPage() {
             </div>
 
             <div className="p-6 space-y-4 overflow-y-auto text-xs sm:text-sm">
-              {/* Usia, Jenis Kelamin, dan Petugas lebih rapi */}
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs">
                 <div className="sm:col-span-3 bg-white border border-slate-200/80 rounded-lg p-2.5">
                   <p className="text-[11px] text-[#263754]/65 font-medium">
@@ -935,7 +789,6 @@ export default function RiwayatPerjalananPage() {
                 </div>
               </div>
 
-              {/* Kotak-kotak bintang warna navy */}
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
                 {[
                   ["1. Keseluruhan", selectedDetail.skor_keseluruhan],
@@ -963,7 +816,6 @@ export default function RiwayatPerjalananPage() {
                 ))}
               </div>
 
-              {/* Pertanyaan Ya / Iya dikotaki satu-satu: 2 ke samping x 2 ke bawah */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                 {[
                   ["11. Sesuai ekspektasi", selectedDetail.sesuai_ekspektasi],

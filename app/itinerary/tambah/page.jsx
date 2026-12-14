@@ -2,26 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { 
-  FiMapPin, 
-  FiPackage, 
-  FiArrowLeft,
-  FiSave,
-  FiSend,
-  FiCalendar,
-  FiUsers,
-  FiPlus,
-  FiTrash2,
-  FiClock,
-  FiUpload,
-  FiDownload,
-  FiCheckCircle,
-  FiAlertCircle,
-  FiFileText,
-  FiDatabase,
-  FiEdit3,
-  FiX
-} from "react-icons/fi";
+import { FiMapPin, FiPackage, FiArrowLeft, FiSave, FiSend, FiCalendar, FiUsers, FiPlus, FiTrash2, FiClock, FiUpload, FiDownload, FiCheckCircle, FiAlertCircle, FiFileText, FiDatabase, FiEdit3, FiX } from "react-icons/fi";
 import Topbar from "@/app/components/Topbar";
 import { createClient } from "@/lib/supabase";
 import { createItineraryPackageAction } from "@/app/actions/itinerary";
