@@ -1,11 +1,11 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import Topbar from "@/app/components/Topbar";
 import PageHeader from "@/app/components/PageHeader";
 import { PlusIcon } from "@/app/components/CustomIcons";
 import { TbPlaneDepartureFilled } from "react-icons/tb";
-import { FiTrash2, FiAlertCircle } from "react-icons/fi";
+import { FiTrash2, FiAlertCircle, FiSearch, FiEdit2 } from "react-icons/fi";
 import { supabase } from "@/lib/supabase";
 
 const initialForm = {
@@ -24,6 +24,16 @@ function formatDateIndonesian(dateString) {
   return date.toLocaleDateString("id-ID", options);
 }
 
+// Fungsi helper untuk mengambil tahun dari string tanggal (misal "2026-11-01" -> "2026")
+function extractYear(dateString) {
+  if (!dateString) return null;
+  const match = String(dateString).match(/^(\d{4})/);
+  if (match) return match[1];
+  const date = new Date(dateString);
+  if (isNaN(date.getTime())) return null;
+  return String(date.getFullYear());
+}
+
 export default function KloterPage() {
   const [view, setView] = useState(0); // 0 = Tabel List, 1 = Popup Modal Form Tambah/Edit
   const [confirmModal, setConfirmModal] = useState({
@@ -33,6 +43,8 @@ export default function KloterPage() {
   });
 
   const [kloters, setKloters] = useState([]);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [filterYear, setFilterYear] = useState("");
   const [form, setForm] = useState(initialForm);
   const [editingId, setEditingId] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -77,6 +89,35 @@ export default function KloterPage() {
     setLoading(false);
   }
 
+  // Daftar tahun unik dari tanggal mulai dan berakhir kloter
+  const availableYears = useMemo(() => {
+    const yearsSet = new Set();
+    kloters.forEach((item) => {
+      const startYear = extractYear(item.start_date);
+      const endYear = extractYear(item.end_date);
+      if (startYear) yearsSet.add(startYear);
+      if (endYear) yearsSet.add(endYear);
+    });
+    return Array.from(yearsSet).sort((a, b) => Number(b) - Number(a));
+  }, [kloters]);
+
+  // Filter data kloter berdasarkan nama dan tahun
+  const filteredKloters = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+
+    return kloters.filter((item) => {
+      const matchesName =
+        !query || String(item.name || "").toLowerCase().includes(query);
+
+      const startYear = extractYear(item.start_date);
+      const endYear = extractYear(item.end_date);
+      const matchesYear =
+        !filterYear || startYear === filterYear || endYear === filterYear;
+
+      return matchesName && matchesYear;
+    });
+  }, [kloters, searchQuery, filterYear]);
+
   function openCreateForm() {
     setForm(initialForm);
     setEditingId(null);
@@ -105,7 +146,7 @@ export default function KloterPage() {
     event.preventDefault();
 
     if (!form.name.trim()) {
-      showToast("Nama kloter wajib diisi!", "error");
+      showToast("Nama kloter wajib diisi.", "error");
       return;
     }
 
@@ -123,12 +164,12 @@ export default function KloterPage() {
 
       if (error) {
         console.error("Gagal memperbarui kloter:", error.message);
-        showToast("Terjadi kesalahan: " + error.message, "error");
+        showToast("Gagal memperbarui data kloter: " + error.message, "error");
         setIsSubmitting(false);
         return;
       }
 
-      showToast("Kloter berhasil diperbarui!");
+      showToast("Data kloter berhasil diperbarui.");
     } else {
       const { error } = await supabase.from("kloter").insert([
         {
@@ -141,12 +182,12 @@ export default function KloterPage() {
 
       if (error) {
         console.error("Gagal menambahkan kloter:", error.message);
-        showToast("Terjadi kesalahan: " + error.message, "error");
+        showToast("Gagal menambahkan kloter: " + error.message, "error");
         setIsSubmitting(false);
         return;
       }
 
-      showToast("Kloter berhasil ditambahkan!");
+      showToast("Data kloter berhasil ditambahkan.");
     }
 
     setIsSubmitting(false);
@@ -174,11 +215,11 @@ export default function KloterPage() {
 
     if (error) {
       console.error("Gagal menghapus kloter:", error.message);
-      showToast("Gagal menghapus: " + error.message, "error");
+      showToast("Gagal menghapus data kloter: " + error.message, "error");
       return;
     }
 
-    showToast("Kloter berhasil dihapus secara permanen.");
+    showToast("Data kloter berhasil dihapus.");
     fetchKloters();
   }
 
@@ -220,8 +261,8 @@ export default function KloterPage() {
 
         <main className="p-6 lg:p-8 space-y-6 flex-1 max-w-7xl w-full mx-auto no-scrollbar overflow-y-auto">
           <PageHeader
-            title="Daftar Kloter"
-            description={`Kelola data kloter perjalanan umrah. Total kloter saat ini: ${kloters.length}`}
+            title="Manajemen Kloter"
+            description={`Kelola jadwal dan periode kloter keberangkatan umrah. Total terdaftar: ${kloters.length} kloter.`}
             icon={
               <TbPlaneDepartureFilled className="w-[26px] h-[26px] text-[#eab308]" />
             }
@@ -230,118 +271,150 @@ export default function KloterPage() {
             buttonOnClick={openCreateForm}
           />
 
-          {/* Tabel Daftar Kloter */}
           <div
-            className="animate-fade-in-up rounded-2xl bg-white shadow-md border border-gray-100"
+            className="animate-fade-in-up space-y-4"
             style={{ animationDelay: "200ms" }}
           >
-            <div className="overflow-x-auto no-scrollbar">
-              <table className="w-full text-left border-collapse text-sm">
-                <thead className="bg-[#1b3167] text-white text-xs font-bold tracking-wide">
-                  <tr>
-                    <th className="py-5 px-5 rounded-tl-xl w-16 text-center">
-                      NO
-                    </th>
-                    <th className="py-5 px-6">NAMA KLOTER</th>
-                    <th className="py-5 px-6">TANGGAL MULAI</th>
-                    <th className="py-5 px-6">TANGGAL BERAKHIR</th>
-                    <th className="py-5 px-6 rounded-tr-xl text-center w-48">
-                      AKSI
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100 bg-white">
-                  {loading ? (
+            {/* Bar Pencarian Nama & Filter Tahun */}
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 flex-1">
+                <div className="relative w-full sm:w-72">
+                  <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400">
+                    <FiSearch className="w-4 h-4" />
+                  </span>
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Cari berdasarkan nama kloter..."
+                    className="w-full rounded-xl border border-gray-200 bg-white pl-9 pr-4 py-2.5 text-xs font-medium text-gray-800 placeholder:text-gray-400 shadow-2xs focus:outline-none focus:border-[#1b3167] transition-colors"
+                  />
+                </div>
+
+                <select
+                  value={filterYear}
+                  onChange={(e) => setFilterYear(e.target.value)}
+                  aria-label="Filter periode tahun kloter"
+                  className="w-full sm:w-48 rounded-xl border border-gray-200 bg-white pl-4 pr-9 py-2.5 text-xs font-semibold text-gray-700 shadow-2xs focus:outline-none focus:border-[#1b3167] transition-colors"
+                >
+                  <option value="">Semua Tahun</option>
+                  {availableYears.map((year) => (
+                    <option key={year} value={year}>
+                      Tahun {year}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="text-xs text-gray-500 font-medium whitespace-nowrap">
+                Menampilkan{" "}
+                <span className="font-bold text-gray-800">
+                  {filteredKloters.length}
+                </span>{" "}
+                dari{" "}
+                <span className="font-bold text-gray-800">{kloters.length}</span>{" "}
+                kloter
+              </div>
+            </div>
+
+            {/* Tabel Daftar Kloter */}
+            <div className="rounded-2xl bg-white shadow-md border border-gray-100 overflow-hidden">
+              <div className="overflow-x-auto no-scrollbar">
+                <table className="w-full text-left border-collapse text-sm">
+                  <thead className="bg-[#1b3167] text-white text-xs font-bold tracking-wide">
                     <tr>
-                      <td
-                        colSpan="5"
-                        className="py-12 text-center text-gray-400 text-xs font-semibold"
-                      >
-                        Memuat data dari Supabase...
-                      </td>
+                      <th className="py-5 pl-5 pr-3 rounded-tl-xl w-14 text-center whitespace-nowrap">
+                        NO
+                      </th>
+                      <th className="py-5 pl-4 pr-5 whitespace-nowrap">
+                        NAMA KLOTER
+                      </th>
+                      <th className="py-5 px-4 whitespace-nowrap">
+                        TANGGAL MULAI
+                      </th>
+                      <th className="py-5 px-4 whitespace-nowrap">
+                        TANGGAL BERAKHIR
+                      </th>
+                      <th className="py-5 px-4 rounded-tr-xl text-center w-24 whitespace-nowrap">
+                        AKSI
+                      </th>
                     </tr>
-                  ) : kloters.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan="5"
-                        className="py-12 text-center text-gray-400 text-xs font-semibold"
-                      >
-                        Belum ada data kloter.
-                      </td>
-                    </tr>
-                  ) : (
-                    kloters.map((kloter, index) => (
-                      <tr
-                        key={kloter.id}
-                        className="hover:bg-gray-50/85 transition-colors"
-                      >
-                        <td className="py-4 px-5 text-center font-semibold text-gray-500 text-xs">
-                          {index + 1}
-                        </td>
-                        <td className="py-4 px-6 font-bold text-gray-900">
-                          {kloter.name}
-                        </td>
-                        {/* Badge Tanggal Mulai (Biru) */}
-                        <td className="py-4 px-6 font-medium">
-                          <span className="inline-block rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700 border border-blue-200/60 shadow-2xs">
-                            {formatDateIndonesian(kloter.start_date)}
-                          </span>
-                        </td>
-                        {/* Badge Tanggal Berakhir (Amber/Kuning) */}
-                        <td className="py-4 px-6 font-medium">
-                          <span className="inline-block rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700 border border-amber-200/60 shadow-2xs">
-                            {formatDateIndonesian(kloter.end_date)}
-                          </span>
-                        </td>
-                        <td className="py-4 px-6 text-center">
-                          <div className="inline-flex items-center justify-center gap-2">
-                            {/* Tombol Edit */}
-                            <button
-                              onClick={() => openEditForm(kloter)}
-                              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-200/80 bg-white px-3.5 py-1.5 text-xs font-bold text-gray-700 shadow-2xs hover:bg-gray-50 transition-colors"
-                            >
-                              <svg
-                                className="w-3.5 h-3.5 text-gray-500 shrink-0"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24"
-                              >
-                                <path
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  strokeWidth="2"
-                                  d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
-                                />
-                              </svg>
-                              Edit
-                            </button>
-                            {/* Tombol Hapus */}
-                            <button
-                              onClick={() => confirmDelete(kloter)}
-                              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-rose-200/80 bg-rose-50/60 px-3.5 py-1.5 text-xs font-bold text-rose-600 shadow-2xs hover:bg-rose-100 transition-colors"
-                            >
-                              <svg
-                                className="w-3.5 h-3.5 text-red-500 shrink-0"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24"
-                              >
-                                <path
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  strokeWidth="2"
-                                  d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                                />
-                              </svg>
-                              Hapus
-                            </button>
-                          </div>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100 bg-white">
+                    {loading ? (
+                      <tr>
+                        <td
+                          colSpan="5"
+                          className="py-12 text-center text-gray-400 text-xs font-semibold"
+                        >
+                          Memuat data kloter...
                         </td>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+                    ) : filteredKloters.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan="5"
+                          className="py-12 text-center text-gray-400 text-xs font-semibold"
+                        >
+                          {searchQuery || filterYear
+                            ? "Data kloter tidak ditemukan untuk kriteria filter yang dipilih."
+                            : "Belum ada data kloter yang tersedia."}
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredKloters.map((kloter, index) => (
+                        <tr
+                          key={kloter.id}
+                          className="hover:bg-gray-50/85 transition-colors"
+                        >
+                          <td className="py-4 pl-5 pr-3 text-center font-semibold text-gray-500 text-xs whitespace-nowrap">
+                            {index + 1}
+                          </td>
+                          <td className="py-4 pl-4 pr-5 font-bold text-gray-900 whitespace-nowrap">
+                            {kloter.name}
+                          </td>
+                          {/* Badge Tanggal Mulai (Biru) */}
+                          <td className="py-4 px-4 font-medium whitespace-nowrap">
+                            <span className="inline-block rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700 border border-blue-200/60 shadow-2xs whitespace-nowrap">
+                              {formatDateIndonesian(kloter.start_date)}
+                            </span>
+                          </td>
+                          {/* Badge Tanggal Berakhir (Amber/Kuning) */}
+                          <td className="py-4 px-4 font-medium whitespace-nowrap">
+                            <span className="inline-block rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700 border border-amber-200/60 shadow-2xs whitespace-nowrap">
+                              {formatDateIndonesian(kloter.end_date)}
+                            </span>
+                          </td>
+                          <td className="py-4 px-4 text-center whitespace-nowrap">
+                            <div className="inline-flex items-center justify-center gap-1.5">
+                              {/* Tombol Edit (Ikon) */}
+                              <button
+                                type="button"
+                                onClick={() => openEditForm(kloter)}
+                                title="Perbarui Data Kloter"
+                                aria-label={`Perbarui ${kloter.name}`}
+                                className="inline-flex items-center justify-center rounded-lg border border-gray-200/90 bg-white p-2 text-gray-600 shadow-2xs hover:bg-gray-50 hover:text-[#1b3167] transition-colors"
+                              >
+                                <FiEdit2 className="w-3.5 h-3.5 shrink-0" />
+                              </button>
+                              {/* Tombol Hapus (Ikon) */}
+                              <button
+                                type="button"
+                                onClick={() => confirmDelete(kloter)}
+                                title="Hapus Data Kloter"
+                                aria-label={`Hapus ${kloter.name}`}
+                                className="inline-flex items-center justify-center rounded-lg border border-rose-200/90 bg-rose-50/60 p-2 text-rose-600 shadow-2xs hover:bg-rose-100 transition-colors"
+                              >
+                                <FiTrash2 className="w-3.5 h-3.5 shrink-0" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         </main>
@@ -357,7 +430,7 @@ export default function KloterPage() {
                   <TbPlaneDepartureFilled className="w-5 h-5 text-amber-400" />
                 </div>
                 <h2 className="text-sm font-bold">
-                  {editingId ? "Edit Kloter" : "Tambah Kloter"}
+                  {editingId ? "Perbarui Data Kloter" : "Tambah Kloter Baru"}
                 </h2>
               </div>
             </div>
@@ -377,7 +450,7 @@ export default function KloterPage() {
                     type="text"
                     value={form.name}
                     onChange={handleChange}
-                    placeholder="Nama Kloter"
+                    placeholder="Masukkan nama kloter"
                     required
                     className="w-full rounded-xl border border-gray-200 px-4 py-3 text-xs text-gray-900 placeholder:text-gray-400 focus:outline-none focus:border-[#121c2d]"
                   />
@@ -428,7 +501,7 @@ export default function KloterPage() {
                   onClick={closeModal}
                   className="px-5 py-2.5 text-xs font-bold text-gray-700 bg-white border border-gray-200 rounded-xl hover:bg-gray-50 transition-colors"
                 >
-                  Kembali
+                  Batal
                 </button>
                 <button
                   type="submit"
@@ -438,7 +511,7 @@ export default function KloterPage() {
                   {isSubmitting
                     ? "Menyimpan..."
                     : editingId
-                    ? "Perbarui Kloter"
+                    ? "Simpan Perubahan"
                     : "Simpan Kloter"}
                 </button>
               </div>
@@ -455,13 +528,15 @@ export default function KloterPage() {
               <FiTrash2 className="w-6 h-6" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-gray-900">Hapus Kloter</h3>
+              <h3 className="text-sm font-bold text-gray-900">
+                Konfirmasi Penghapusan Kloter
+              </h3>
               <p className="text-xs text-gray-500 mt-1">
                 Apakah Anda yakin ingin menghapus kloter{" "}
                 <span className="font-bold text-gray-800">
                   "{confirmModal.name}"
-                </span>{" "}
-                secara permanen?
+                </span>
+                ? Tindakan ini tidak dapat dibatalkan.
               </p>
             </div>
             <div className="grid grid-cols-2 gap-2 pt-2">
@@ -479,7 +554,7 @@ export default function KloterPage() {
                 onClick={handleDelete}
                 className="px-4 py-2.5 text-xs font-bold text-white bg-rose-600 rounded-xl hover:bg-rose-700 transition-colors"
               >
-                Ya, Hapus
+                Hapus Data
               </button>
             </div>
           </div>

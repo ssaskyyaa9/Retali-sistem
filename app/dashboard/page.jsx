@@ -1,12 +1,50 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import Topbar from "../components/Topbar";
 import { supabase } from "@/lib/supabase";
 
+const formatShortDate = (dateObj) => {
+  return dateObj.toLocaleDateString("id-ID", {
+    day: "2-digit",
+    month: "short",
+  });
+};
+
+const toDateKey = (dateObj) => {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+  const d = String(dateObj.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+};
+
+// Membuat path kurva melengkung halus (Catmull-Rom / cubic bezier) dari titik-titik koordinat
+const buildSmoothCurvePath = (points) => {
+  if (!points || points.length === 0) return "";
+  if (points.length === 1) return `M ${points[0].x} ${points[0].y}`;
+
+  let path = `M ${points[0].x} ${points[0].y}`;
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[i === 0 ? i : i - 1];
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p3 = points[i + 2 < points.length ? i + 2 : i + 1];
+
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = p1.y + (p2.y - p0.y) / 6;
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = p2.y - (p3.y - p1.y) / 6;
+
+    path += ` C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${p2.x} ${p2.y}`;
+  }
+  return path;
+};
+
 export default function DashboardPage() {
   const [activeTab, setActiveTab] = useState("tour_leader");
+  const [chartRange, setChartRange] = useState(7); // 7 | 14 | 30 hari
+  const [hoveredIndex, setHoveredIndex] = useState(null);
 
   const [stats, setStats] = useState({
     total_scan: 0,
@@ -28,6 +66,7 @@ export default function DashboardPage() {
   const [recentActivities, setRecentActivities] = useState([]);
   const [tourLeadersActive, setTourLeadersActive] = useState([]);
   const [muthawifActive, setMuthawifActive] = useState([]);
+  const [rawActivityRecords, setRawActivityRecords] = useState([]);
 
   const fetchDashboardData = async () => {
     try {
@@ -123,15 +162,58 @@ export default function DashboardPage() {
         setRecentActivities([]);
       }
 
+      // Ambil data untuk tren keaktifan pengguna (timestamp aktivitas profil & scan)
+      const sinceDate = new Date();
+      sinceDate.setDate(sinceDate.getDate() - 35);
+
+      const [{ data: koperTimestamps }, { data: passportTimestamps }] = await Promise.all([
+        supabase
+          .from("koper")
+          .select("created_at, scanned_by")
+          .gte("created_at", sinceDate.toISOString()),
+        supabase
+          .from("passport_scans")
+          .select("scanned_at, scanned_by")
+          .gte("scanned_at", sinceDate.toISOString()),
+      ]);
+
       // Ambil data dari tabel profiles khusus role tour_leader dan muthawif
       const { data: profilesData, error: profileErr } = await supabase
         .from("profiles")
-        .select("username, role, updated_at, created_at, is_active")
+        .select("id, username, role, updated_at, created_at, is_active")
         .in("role", ["tour_leader", "muthawif"]);
 
       if (profileErr) {
         console.error("Error fetching profiles:", profileErr.message);
       }
+
+      const combinedEvents = [];
+      (profilesData || []).forEach((p) => {
+        const ts = p.updated_at || p.created_at;
+        if (ts) {
+          combinedEvents.push({
+            date: new Date(ts),
+            actorKey: p.id || p.username || "profile",
+          });
+        }
+      });
+      (koperTimestamps || []).forEach((row) => {
+        if (row.created_at) {
+          combinedEvents.push({
+            date: new Date(row.created_at),
+            actorKey: row.scanned_by || "scan",
+          });
+        }
+      });
+      (passportTimestamps || []).forEach((row) => {
+        if (row.scanned_at) {
+          combinedEvents.push({
+            date: new Date(row.scanned_at),
+            actorKey: row.scanned_by || "scan",
+          });
+        }
+      });
+      setRawActivityRecords(combinedEvents);
 
       if (profilesData && profilesData.length > 0) {
         const now = new Date();
@@ -141,7 +223,7 @@ export default function DashboardPage() {
             .filter((p) => p.role === targetRole)
             .map((p) => {
               const name = p.username || "Tanpa Nama";
-              
+
               // Cek waktu updated_at (atau created_at sebagai fallback)
               const targetTime = p.updated_at || p.created_at;
               let jamString = "-";
@@ -201,7 +283,6 @@ export default function DashboardPage() {
         setTourLeadersActive([]);
         setMuthawifActive([]);
       }
-
     } catch (error) {
       console.error("Gagal memuat data dashboard dari Supabase:", error);
     }
@@ -232,6 +313,101 @@ export default function DashboardPage() {
     };
   }, []);
 
+  // Hitung data seri grafik keaktifan pengguna (Navy = Total Aktivitas, Kuning = Pengguna Unik Aktif)
+  const chartSeries = useMemo(() => {
+    const days = [];
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    for (let offset = chartRange - 1; offset >= 0; offset--) {
+      const d = new Date(today);
+      d.setDate(today.getDate() - offset);
+      days.push({
+        key: toDateKey(d),
+        label: formatShortDate(d),
+        activityCount: 0,
+        uniqueActors: new Set(),
+      });
+    }
+
+    const dayMap = new Map(days.map((item) => [item.key, item]));
+
+    rawActivityRecords.forEach((rec) => {
+      if (!(rec.date instanceof Date) || isNaN(rec.date.getTime())) return;
+      const key = toDateKey(rec.date);
+      const bucket = dayMap.get(key);
+      if (bucket) {
+        bucket.activityCount += 1;
+        bucket.uniqueActors.add(rec.actorKey);
+      }
+    });
+
+    return days.map((item) => ({
+      key: item.key,
+      label: item.label,
+      totalAktivitas: item.activityCount,
+      penggunaAktif: item.uniqueActors.size,
+    }));
+  }, [rawActivityRecords, chartRange]);
+
+  const chartSummary = useMemo(() => {
+    const totalAktivitas = chartSeries.reduce((acc, d) => acc + d.totalAktivitas, 0);
+    const maxAktivitas = Math.max(1, ...chartSeries.map((d) => d.totalAktivitas));
+    const maxPengguna = Math.max(1, ...chartSeries.map((d) => d.penggunaAktif));
+    const puncakPengguna = Math.max(0, ...chartSeries.map((d) => d.penggunaAktif));
+    return { totalAktivitas, maxAktivitas, maxPengguna, puncakPengguna };
+  }, [chartSeries]);
+
+  const svgWidth = 760;
+  const svgHeight = 230;
+  const padLeft = 42;
+  const padRight = 20;
+  const padTop = 22;
+  const padBottom = 34;
+  const plotW = svgWidth - padLeft - padRight;
+  const plotH = svgHeight - padTop - padBottom;
+
+  const { navyPoints, goldPoints, navyLinePath, navyAreaPath, goldLinePath, goldAreaPath } = useMemo(() => {
+    const count = chartSeries.length;
+    const stepX = count > 1 ? plotW / (count - 1) : 0;
+
+    const nPts = chartSeries.map((d, idx) => {
+      const x = count > 1 ? padLeft + idx * stepX : padLeft + plotW / 2;
+      const ratio = d.totalAktivitas / chartSummary.maxAktivitas;
+      const y = padTop + plotH - ratio * plotH;
+      return { x, y, ...d };
+    });
+
+    const gPts = chartSeries.map((d, idx) => {
+      const x = count > 1 ? padLeft + idx * stepX : padLeft + plotW / 2;
+      const ratio = d.penggunaAktif / chartSummary.maxPengguna;
+      const y = padTop + plotH - ratio * plotH;
+      return { x, y, ...d };
+    });
+
+    const nLine = buildSmoothCurvePath(nPts);
+    const gLine = buildSmoothCurvePath(gPts);
+
+    const baselineY = padTop + plotH;
+    const firstX = nPts[0]?.x ?? padLeft;
+    const lastX = nPts[nPts.length - 1]?.x ?? padLeft + plotW;
+
+    const nArea = nLine ? `${nLine} L ${lastX} ${baselineY} L ${firstX} ${baselineY} Z` : "";
+    const gArea = gLine ? `${gLine} L ${lastX} ${baselineY} L ${firstX} ${baselineY} Z` : "";
+
+    return {
+      navyPoints: nPts,
+      goldPoints: gPts,
+      navyLinePath: nLine,
+      navyAreaPath: nArea,
+      goldLinePath: gLine,
+      goldAreaPath: gArea,
+    };
+  }, [chartSeries, chartSummary.maxAktivitas, chartSummary.maxPengguna, plotW, plotH]);
+
+  const activePoint = hoveredIndex != null ? navyPoints[hoveredIndex] : null;
+  const activeGoldPoint = hoveredIndex != null ? goldPoints[hoveredIndex] : null;
+
   return (
     <>
       <style jsx global>{`
@@ -248,9 +424,7 @@ export default function DashboardPage() {
         <Topbar title="Dashboard" breadcrumbs={["Dashboard", "Dashboard"]} />
 
         <main className="p-6 lg:p-8 space-y-6 flex-1 max-w-7xl w-full mx-auto no-scrollbar overflow-y-auto">
-          
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
-            
             <Link
               href="/riwayat-scan"
               className="animate-fade-in-up bg-white rounded-2xl p-4 shadow-md hover:shadow-lg hover:-translate-y-1 transition-all duration-300 border border-gray-100 flex flex-col justify-between h-28 cursor-pointer"
@@ -329,12 +503,10 @@ export default function DashboardPage() {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            
             <div className="rounded-2xl bg-white p-6 shadow-md border border-gray-100 flex flex-col justify-between">
               <div>
                 <h4 className="font-bold text-base text-gray-900 mb-1">Status Operasional Hari Ini</h4>
                 <div className="space-y-5 mt-5">
-                  
                   <div>
                     <div className="flex justify-between text-sm font-bold mb-1.5">
                       <span className="text-gray-800">Tugas Tour Leader</span>
@@ -388,7 +560,6 @@ export default function DashboardPage() {
                       {operational.attendanceDone} dari {operational.attendanceTotal} jamaah
                     </p>
                   </div>
-
                 </div>
               </div>
             </div>
@@ -416,6 +587,218 @@ export default function DashboardPage() {
                 ) : (
                   <p className="text-xs text-gray-400 py-4 text-center">Belum ada aktivitas terbaru.</p>
                 )}
+              </div>
+            </div>
+          </div>
+
+          {/* Grafik Kurva Melengkung Keaktifan Pengguna (Navy & Kuning) */}
+          <div className="rounded-2xl bg-white p-6 shadow-md border border-gray-100">
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-5">
+              <div>
+                <h4 className="font-bold text-lg text-gray-900">Tren Keaktifan Pengguna</h4>
+                <p className="text-xs text-gray-500 mt-0.5 font-medium">
+                  Visualisasi aktivitas pemindaian & pembaruan profil petugas secara berkala
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-4 text-xs font-semibold text-gray-600 mr-1">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#1b3167]"></span>
+                    Total Aktivitas ({chartSummary.totalAktivitas})
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#eab308]"></span>
+                    Puncak Pengguna ({chartSummary.puncakPengguna})
+                  </span>
+                </div>
+
+                <div className="flex bg-gray-100/80 p-1 rounded-xl text-xs font-semibold">
+                  {[
+                    { label: "7 Hari", value: 7 },
+                    { label: "14 Hari", value: 14 },
+                    { label: "30 Hari", value: 30 },
+                  ].map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => {
+                        setChartRange(opt.value);
+                        setHoveredIndex(null);
+                      }}
+                      className={`px-3 py-1.5 rounded-lg transition-all duration-200 ${
+                        chartRange === opt.value
+                          ? "bg-[#1b3167] text-white shadow-2xs"
+                          : "text-gray-600 hover:text-gray-900"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="relative w-full">
+              {activePoint && activeGoldPoint && (
+                <div className="mb-3 px-3.5 py-2 rounded-xl bg-[#1b3167]/5 border border-[#1b3167]/15 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-[#1b3167]">
+                    Tanggal: {activePoint.label}
+                  </span>
+                  <div className="flex items-center gap-4 font-semibold">
+                    <span className="text-[#1b3167]">
+                      Total Aktivitas: <span className="font-black">{activePoint.totalAktivitas}</span>
+                    </span>
+                    <span className="text-amber-600">
+                      Pengguna Unik Aktif: <span className="font-black">{activeGoldPoint.penggunaAktif}</span>
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              <div className="w-full overflow-x-auto no-scrollbar">
+                <svg
+                  viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+                  className="w-full min-w-[540px] h-56 select-none overflow-visible"
+                  onMouseLeave={() => setHoveredIndex(null)}
+                >
+                  <defs>
+                    <linearGradient id="navyCurveGradient" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#1b3167" stopOpacity="0.24" />
+                      <stop offset="100%" stopColor="#1b3167" stopOpacity="0.01" />
+                    </linearGradient>
+                    <linearGradient id="goldCurveGradient" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#eab308" stopOpacity="0.28" />
+                      <stop offset="100%" stopColor="#eab308" stopOpacity="0.01" />
+                    </linearGradient>
+                  </defs>
+
+                  {/* Garis grid horizontal */}
+                  {[0, 0.25, 0.5, 0.75, 1].map((tick, idx) => {
+                    const y = padTop + plotH - tick * plotH;
+                    const valLabel = Math.round(tick * chartSummary.maxAktivitas);
+                    return (
+                      <g key={idx}>
+                        <line
+                          x1={padLeft}
+                          y1={y}
+                          x2={svgWidth - padRight}
+                          y2={y}
+                          stroke="#e5e7eb"
+                          strokeDasharray="4 4"
+                          strokeWidth="1"
+                        />
+                        <text
+                          x={padLeft - 8}
+                          y={y + 3.5}
+                          textAnchor="end"
+                          className="fill-gray-400 text-[10px] font-semibold"
+                        >
+                          {valLabel}
+                        </text>
+                      </g>
+                    );
+                  })}
+
+                  {/* Area & kurva melengkung warna kuning (Pengguna Unik Aktif) */}
+                  {goldAreaPath && <path d={goldAreaPath} fill="url(#goldCurveGradient)" />}
+                  {goldLinePath && (
+                    <path
+                      d={goldLinePath}
+                      fill="none"
+                      stroke="#eab308"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                    />
+                  )}
+
+                  {/* Area & kurva melengkung warna navy (Total Aktivitas) */}
+                  {navyAreaPath && <path d={navyAreaPath} fill="url(#navyCurveGradient)" />}
+                  {navyLinePath && (
+                    <path
+                      d={navyLinePath}
+                      fill="none"
+                      stroke="#1b3167"
+                      strokeWidth="3"
+                      strokeLinecap="round"
+                    />
+                  )}
+
+                  {/* Label sumbu X & titik interaksi */}
+                  {navyPoints.map((pt, idx) => {
+                    const gPt = goldPoints[idx];
+                    const showLabel =
+                      chartRange <= 7 ||
+                      idx === 0 ||
+                      idx === navyPoints.length - 1 ||
+                      idx % Math.ceil(navyPoints.length / 7) === 0;
+                    const isHovered = hoveredIndex === idx;
+
+                    return (
+                      <g
+                        key={pt.key}
+                        className="cursor-pointer"
+                        onMouseEnter={() => setHoveredIndex(idx)}
+                        onClick={() => setHoveredIndex(idx)}
+                      >
+                        {/* Kolom hover transparan */}
+                        <rect
+                          x={pt.x - (plotW / Math.max(1, navyPoints.length)) / 2}
+                          y={padTop}
+                          width={Math.max(24, plotW / Math.max(1, navyPoints.length))}
+                          height={plotH + 12}
+                          fill="transparent"
+                        />
+
+                        {isHovered && (
+                          <line
+                            x1={pt.x}
+                            y1={padTop}
+                            x2={pt.x}
+                            y2={padTop + plotH}
+                            stroke="#1b3167"
+                            strokeOpacity="0.25"
+                            strokeDasharray="3 3"
+                            strokeWidth="1.2"
+                          />
+                        )}
+
+                        {gPt && (
+                          <circle
+                            cx={gPt.x}
+                            cy={gPt.y}
+                            r={isHovered ? 5 : 3}
+                            fill="#eab308"
+                            stroke="#ffffff"
+                            strokeWidth="1.5"
+                          />
+                        )}
+
+                        <circle
+                          cx={pt.x}
+                          cy={pt.y}
+                          r={isHovered ? 5.5 : 3.5}
+                          fill="#1b3167"
+                          stroke="#ffffff"
+                          strokeWidth="1.8"
+                        />
+
+                        {showLabel && (
+                          <text
+                            x={pt.x}
+                            y={svgHeight - 8}
+                            textAnchor="middle"
+                            className={`text-[10px] font-semibold ${
+                              isHovered ? "fill-[#1b3167] font-bold" : "fill-gray-400"
+                            }`}
+                          >
+                            {pt.label}
+                          </text>
+                        )}
+                      </g>
+                    );
+                  })}
+                </svg>
               </div>
             </div>
           </div>

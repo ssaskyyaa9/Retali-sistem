@@ -92,7 +92,7 @@ export default function RiwayatScanPage() {
     try {
       const tableName = activeTab === "koper" ? "koper" : "passport_scans";
       const { data, error } = await supabase.from(tableName).select("kloter");
-      
+
       if (!error && data) {
         // Ambil nilai kloter yang unik, buang yang null/kosong, lalu urutkan
         const uniqueKloter = [...new Set(data.map((item) => item.kloter).filter(Boolean))].sort((a, b) => {
@@ -290,7 +290,7 @@ export default function RiwayatScanPage() {
 
       // 2. Cek id petugas dari scanned_by atau user_id
       const userId = item.scanned_by || item.user_id || item.created_by;
-      
+
       if (userId) {
         const { data: profileData, error } = await supabase
           .from("profiles")
@@ -351,7 +351,7 @@ export default function RiwayatScanPage() {
     try {
       const tableName = activeTab === "koper" ? "koper" : "passport_scans";
       const { error } = await supabase.from(tableName).delete().eq("id", selectedIdToDelete);
-      
+
       if (error) throw error;
 
       setShowDeleteModal(false);
@@ -462,7 +462,7 @@ export default function RiwayatScanPage() {
             </div>
           </div>
 
-          <div className="w-full overflow-x-auto">
+          <div className="w-full overflow-x-auto no-scrollbar">
             <table className="w-full text-left border-collapse">
               <thead className="bg-gray-50/50 border-b border-gray-100 text-gray-400 text-[11px] uppercase tracking-wider font-semibold whitespace-nowrap">
               {activeTab === "koper" ? (
@@ -542,14 +542,7 @@ export default function RiwayatScanPage() {
                     ) : (
                       <>
                         <td className="px-5 py-4 font-semibold text-gray-900 text-sm whitespace-nowrap">
-                          <div className="inline-flex items-center gap-2">
-                            {item.no_urutan != null && String(item.no_urutan) !== String(item.passport_number ?? "").trim() && (
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                                #{item.no_urutan}
-                              </span>
-                            )}
-                            <span>{item.passport_number}</span>
-                          </div>
+                          <span>{item.passport_number}</span>
                         </td>
                         <td className="px-5 py-4 text-gray-800 text-sm whitespace-nowrap">{item.owner_name}</td>
                         <td className="px-5 py-4 text-gray-600 text-sm whitespace-nowrap">{item.phone}</td>
@@ -595,14 +588,14 @@ export default function RiwayatScanPage() {
                             <TbMapPin className="w-4 h-4" />
                           </button>
                         )}
-                        <button 
+                        <button
                           onClick={() => openDetailModal(item)}
                           className="p-1.5 text-blue-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors inline-flex items-center justify-center"
                           title="Lihat Detail & Petugas"
                         >
                           <TbEye className="w-4 h-4" />
                         </button>
-                        <button 
+                        <button
                           onClick={() => openDeleteModal(item.id)}
                           className="p-1.5 text-red-500 hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors inline-flex items-center justify-center"
                           title="Hapus Data"
@@ -671,8 +664,8 @@ export default function RiwayatScanPage() {
                   <p className="text-[11px] text-slate-300">Rangkuman lengkap data pemindaian dan Tour Leader</p>
                 </div>
               </div>
-              <button 
-                onClick={() => setShowDetailModal(false)} 
+              <button
+                onClick={() => setShowDetailModal(false)}
                 className="text-slate-300 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors"
               >
                 <TbX className="w-5 h-5" />
@@ -826,7 +819,7 @@ export default function RiwayatScanPage() {
 
             {/* Footer Modal */}
             <div className="bg-gray-50 px-6 py-3.5 border-t border-gray-100 flex items-center justify-end">
-              <button 
+              <button
                 onClick={() => setShowDetailModal(false)}
                 className="px-4 py-2 rounded-xl bg-[#263754] text-white text-xs font-semibold hover:bg-[#1e293b] transition-colors shadow-xs"
               >
