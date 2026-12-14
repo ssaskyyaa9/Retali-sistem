@@ -13,10 +13,12 @@ export default function EditItineraryContent({ id }) {
   const [loading, setLoading] = useState(false);
   const [dataLoaded, setDataLoaded] = useState(false);
 
-  // State Toast Notifikasi & Modal Konfirmasi Hapus Kegiatan
+  // State Toast Notifikasi & Modal Konfirmasi Hapus Kegiatan / Hapus Hari
   const [toast, setToast] = useState({ show: false, message: "", type: "success" });
   const [deleteActivityModalOpen, setDeleteActivityModalOpen] = useState(false);
   const [activityToDelete, setActivityToDelete] = useState(null);
+  const [deleteDayModalOpen, setDeleteDayModalOpen] = useState(false);
+  const [dayToDelete, setDayToDelete] = useState(null);
 
   const showToast = (message, type = "success") => {
     setToast({ show: true, message, type });
@@ -208,13 +210,14 @@ export default function EditItineraryContent({ id }) {
           const sorted = [...itinData.itinerary_days].sort((a, b) => (a.day_number || 0) - (b.day_number || 0));
           const nextOpenDays = {};
           const mappedDays = sorted.map((d, idx) => {
-            nextOpenDays[d.day_number] = idx < 2;
+            const num = idx + 1;
+            nextOpenDays[num] = idx < 2;
             const sortedActivities = [...(d.itinerary_activities || [])].sort(
               (a, b) => (a.sort_order || 0) - (b.sort_order || 0)
             );
             return {
               id: d.id,
-              day_number: d.day_number,
+              day_number: num,
               city: d.title || "",
               date: d.activity_date || "",
               activities: sortedActivities.map(a => ({
@@ -269,7 +272,6 @@ export default function EditItineraryContent({ id }) {
           end_date: actDate,
         }));
 
-        // Sinkronkan ke daftar hari
         setDaysData(prev => {
           const found = prev.find(d => d.day_number === dayNum);
           if (found) {
@@ -331,11 +333,7 @@ export default function EditItineraryContent({ id }) {
 
   // Tambah hari baru pada form edit
   const handleAddDay = () => {
-    const maxDayNumber = daysData.reduce(
-      (max, d) => Math.max(max, Number(d.day_number) || 0),
-      0
-    );
-    const nextDayNumber = maxDayNumber + 1;
+    const nextDayNumber = daysData.length + 1;
     const lastDay = daysData[daysData.length - 1];
 
     let nextDate = editData.end_date || editData.start_date || "2026-08-10";
@@ -359,6 +357,43 @@ export default function EditItineraryContent({ id }) {
     ]);
     setOpenDays(prev => ({ ...prev, [nextDayNumber]: true }));
     showToast(`Hari ${nextDayNumber} berhasil ditambahkan.`, "success");
+  };
+
+  // Konfirmasi & hapus hari beserta penomoran ulang hari
+  const confirmDeleteDay = (day) => {
+    if (daysData.length <= 1) {
+      showToast("Minimal harus ada 1 hari dalam itinerary.", "error");
+      return;
+    }
+    setDayToDelete(day);
+    setDeleteDayModalOpen(true);
+  };
+
+  const executeDeleteDay = () => {
+    if (!dayToDelete) return;
+    const targetDayNumber = dayToDelete.day_number;
+
+    const remaining = daysData
+      .filter(d => d.day_number !== targetDayNumber)
+      .map((d, idx) => ({
+        ...d,
+        day_number: idx + 1,
+      }));
+
+    const nextOpenDays = {};
+    remaining.forEach((d) => {
+      nextOpenDays[d.day_number] = true;
+    });
+
+    if (addingActivityDay === targetDayNumber) {
+      setAddingActivityDay(null);
+    }
+
+    setDaysData(remaining);
+    setOpenDays(nextOpenDays);
+    setDeleteDayModalOpen(false);
+    setDayToDelete(null);
+    showToast("Hari berhasil dihapus.", "success");
   };
 
   const handleAddActivity = (dayNumber) => {
@@ -465,13 +500,14 @@ export default function EditItineraryContent({ id }) {
               .eq("itinerary_id", id);
           }
 
-          for (const day of daysData) {
+          for (let i = 0; i < daysData.length; i++) {
+            const day = daysData[i];
             const { data: insertedDay, error: dayErr } = await supabase
               .from("itinerary_days")
               .insert([
                 {
                   itinerary_id: id,
-                  day_number: day.day_number,
+                  day_number: i + 1,
                   title: day.city || "",
                   activity_date: day.date || null,
                 }
@@ -809,6 +845,16 @@ export default function EditItineraryContent({ id }) {
                       <span className="text-xs text-slate-400 font-medium">{day.date}</span>
                     </div>
                     <div className="flex items-center gap-2">
+                      {daysData.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => confirmDeleteDay(day)}
+                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                          title={`Hapus Hari ${day.day_number}`}
+                        >
+                          <FiTrash2 className="w-4 h-4" />
+                        </button>
+                      )}
                       <button 
                         type="button"
                         onClick={() => toggleDay(day.day_number)}
@@ -982,6 +1028,39 @@ export default function EditItineraryContent({ id }) {
           </div>
         </div>
       </div>
+
+      {/* Modal Konfirmasi Hapus Hari */}
+      {deleteDayModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-gray-100 space-y-4 text-center">
+            <div className="w-12 h-12 bg-rose-100 text-rose-600 rounded-2xl flex items-center justify-center mx-auto">
+              <FiTrash2 className="w-6 h-6" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-gray-900">Hapus Hari {dayToDelete?.day_number}</h3>
+              <p className="text-xs text-gray-500 mt-1">
+                Apakah Anda yakin ingin menghapus <span className="font-bold text-gray-800">Hari {dayToDelete?.day_number}</span> beserta seluruh kegiatannya?
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteDayModalOpen(false)}
+                className="px-4 py-2.5 text-xs font-bold text-gray-700 bg-gray-100 rounded-xl hover:bg-gray-200 transition-colors cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={executeDeleteDay}
+                className="px-4 py-2.5 text-xs font-bold text-white bg-rose-600 rounded-xl hover:bg-rose-700 transition-colors cursor-pointer"
+              >
+                Ya, Hapus
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal Konfirmasi Hapus Kegiatan */}
       {deleteActivityModalOpen && (
