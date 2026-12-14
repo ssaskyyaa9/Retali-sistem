@@ -2,19 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { 
-  FiArrowLeft,
-  FiEdit2, 
-  FiTrash2, 
-  FiChevronUp,
-  FiChevronDown,
-  FiPlus,
-  FiClock,
-  FiMapPin,
-  FiCheck,
-  FiCheckCircle,
-  FiAlertCircle
-} from "react-icons/fi";
+import { FiArrowLeft, FiTrash2, FiChevronUp, FiChevronDown, FiPlus, FiCheck, FiCheckCircle, FiAlertCircle } from "react-icons/fi";
 import Topbar from "@/app/components/Topbar";
 import { createClient } from "@/lib/supabase";
 
@@ -60,6 +48,7 @@ export default function EditItineraryContent({ id }) {
   // State untuk Hari & Kegiatan yang dapat dikelola secara dinamis
   const [daysData, setDaysData] = useState([
     {
+      id: null,
       day_number: 1,
       city: "Jakarta - Mumbai - Jeddah",
       date: "2026-08-10",
@@ -79,6 +68,7 @@ export default function EditItineraryContent({ id }) {
       ]
     },
     {
+      id: null,
       day_number: 2,
       city: "Jeddah - Madinah",
       date: "2026-08-11",
@@ -103,10 +93,8 @@ export default function EditItineraryContent({ id }) {
 
   // Fetch recipients dan data itinerary jika ada ID
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/immutability
     fetchRecipientsData();
     if (id) {
-      // eslint-disable-next-line react-hooks/immutability
       fetchExistingActivity(id);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -183,35 +171,63 @@ export default function EditItineraryContent({ id }) {
 
       if (itinData) {
         setDataLoaded(true);
+        const rules = itinData.itinerary_recipient_rules || [];
         const selectedUserIds = [];
-        (itinData.itinerary_recipient_rules || []).forEach(r => {
+        rules.forEach(r => {
           (r.itinerary_recipient_users || []).forEach(u => {
-            if (u.profile_id) selectedUserIds.push(u.profile_id);
+            if (u.profile_id && !selectedUserIds.includes(u.profile_id)) {
+              selectedUserIds.push(u.profile_id);
+            }
           });
         });
+
+        let detectedRecipientType = "Pengguna Tertentu";
+        if (rules.length > 0) {
+          const modes = rules.map(r => r.recipient_mode);
+          const roles = rules.map(r => r.recipient_role);
+          if (modes.includes("selected")) {
+            detectedRecipientType = "Pengguna Tertentu";
+          } else if (roles.includes("tour_leader") && roles.includes("muthawif")) {
+            detectedRecipientType = "Semua Pengguna";
+          } else if (roles.includes("tour_leader")) {
+            detectedRecipientType = "Semua Tour Leader";
+          } else if (roles.includes("muthawif")) {
+            detectedRecipientType = "Semua Muthawif";
+          }
+        }
 
         setEditData({
           title: itinData.title || "",
           start_date: itinData.start_date || "",
           end_date: itinData.end_date || "",
-          recipient_type: selectedUserIds.length > 0 ? "Pengguna Tertentu" : "Semua Petugas",
+          recipient_type: detectedRecipientType,
           selected_users: selectedUserIds,
         });
 
         if (itinData.itinerary_days && itinData.itinerary_days.length > 0) {
-          const sorted = itinData.itinerary_days.sort((a, b) => (a.day_number || 0) - (b.day_number || 0));
-          setDaysData(sorted.map(d => ({
-            day_number: d.day_number,
-            city: d.title || "",
-            date: d.activity_date || "",
-            activities: (d.itinerary_activities || []).map(a => ({
-              id: a.id,
-              time: a.activity_time || "08:00",
-              title: a.title || "",
-              location: a.location || "",
-              description: a.description || ""
-            }))
-          })));
+          const sorted = [...itinData.itinerary_days].sort((a, b) => (a.day_number || 0) - (b.day_number || 0));
+          const nextOpenDays = {};
+          const mappedDays = sorted.map((d, idx) => {
+            nextOpenDays[d.day_number] = idx < 2;
+            const sortedActivities = [...(d.itinerary_activities || [])].sort(
+              (a, b) => (a.sort_order || 0) - (b.sort_order || 0)
+            );
+            return {
+              id: d.id,
+              day_number: d.day_number,
+              city: d.title || "",
+              date: d.activity_date || "",
+              activities: sortedActivities.map(a => ({
+                id: a.id,
+                time: a.activity_time || "08:00",
+                title: a.title || "",
+                location: a.location || "",
+                description: a.description || ""
+              }))
+            };
+          });
+          setOpenDays(nextOpenDays);
+          setDaysData(mappedDays);
         }
         return;
       }
@@ -277,6 +293,7 @@ export default function EditItineraryContent({ id }) {
           } else {
             return [
               {
+                id: data.itinerary_days?.id || null,
                 day_number: dayNum,
                 city: data.location || "Makkah",
                 date: actDate,
@@ -310,6 +327,38 @@ export default function EditItineraryContent({ id }) {
         return { ...prev, selected_users: [...prev.selected_users, userId] };
       }
     });
+  };
+
+  // Tambah hari baru pada form edit
+  const handleAddDay = () => {
+    const maxDayNumber = daysData.reduce(
+      (max, d) => Math.max(max, Number(d.day_number) || 0),
+      0
+    );
+    const nextDayNumber = maxDayNumber + 1;
+    const lastDay = daysData[daysData.length - 1];
+
+    let nextDate = editData.end_date || editData.start_date || "2026-08-10";
+    if (lastDay?.date) {
+      const parsed = new Date(lastDay.date);
+      if (!isNaN(parsed.getTime())) {
+        parsed.setDate(parsed.getDate() + 1);
+        nextDate = parsed.toISOString().split("T")[0];
+      }
+    }
+
+    setDaysData(prev => [
+      ...prev,
+      {
+        id: null,
+        day_number: nextDayNumber,
+        city: lastDay?.city || "",
+        date: nextDate,
+        activities: []
+      }
+    ]);
+    setOpenDays(prev => ({ ...prev, [nextDayNumber]: true }));
+    showToast(`Hari ${nextDayNumber} berhasil ditambahkan.`, "success");
   };
 
   const handleAddActivity = (dayNumber) => {
@@ -374,41 +423,166 @@ export default function EditItineraryContent({ id }) {
     try {
       setLoading(true);
 
-      // Update data paket itinerary jika id adalah itinerary_id
       if (id) {
-        await supabase
+        // 1. Update data paket itinerary
+        const { error: itinError } = await supabase
           .from("itineraries")
           .update({
             title: editData.title,
-            start_date: editData.start_date,
-            end_date: editData.end_date,
+            start_date: editData.start_date || null,
+            end_date: editData.end_date || null,
             updated_at: new Date().toISOString()
           })
           .eq("id", id);
 
-        const { error: actError } = await supabase
-          .from("itinerary_activities")
-          .update({
-            title: editData.title,
-            updated_at: new Date().toISOString()
-          })
-          .eq("id", id);
-
-        if (actError) {
-          console.warn("Gagal update aktivitas:", actError.message);
+        if (itinError) {
+          console.warn("Update itineraries notice:", itinError.message);
         }
-      }
 
-      // Simpan penerima jika ada yang dipilih
-      if (editData.selected_users && editData.selected_users.length > 0) {
-        for (const profileId of editData.selected_users) {
-          const { error } = await supabase.from("itinerary_recipient_users").insert([
-            {
-              profile_id: profileId,
-              rule_id: null
+        // 2. Sinkronkan hari & kegiatan ke database jika itinerary ini ada di tabel itineraries
+        const { data: existingItin } = await supabase
+          .from("itineraries")
+          .select("id")
+          .eq("id", id)
+          .maybeSingle();
+
+        if (existingItin) {
+          const { data: existingDays } = await supabase
+            .from("itinerary_days")
+            .select("id")
+            .eq("itinerary_id", id);
+
+          if (existingDays && existingDays.length > 0) {
+            const existingDayIds = existingDays.map(d => d.id);
+            await supabase
+              .from("itinerary_activities")
+              .delete()
+              .in("itinerary_day_id", existingDayIds);
+
+            await supabase
+              .from("itinerary_days")
+              .delete()
+              .eq("itinerary_id", id);
+          }
+
+          for (const day of daysData) {
+            const { data: insertedDay, error: dayErr } = await supabase
+              .from("itinerary_days")
+              .insert([
+                {
+                  itinerary_id: id,
+                  day_number: day.day_number,
+                  title: day.city || "",
+                  activity_date: day.date || null,
+                }
+              ])
+              .select("id")
+              .single();
+
+            if (dayErr) throw dayErr;
+
+            if (insertedDay?.id && day.activities && day.activities.length > 0) {
+              const activityRows = day.activities.map((act, idx) => ({
+                itinerary_day_id: insertedDay.id,
+                activity_time: act.time || "",
+                title: act.title || "",
+                location: act.location || "",
+                description: act.description || "",
+                sort_order: idx + 1,
+              }));
+
+              const { error: actInsertErr } = await supabase
+                .from("itinerary_activities")
+                .insert(activityRows);
+
+              if (actInsertErr) throw actInsertErr;
             }
-          ]);
-          if (error) console.warn("Recipient notice:", error.message);
+          }
+        } else {
+          // Fallback jika id mengarah ke itinerary_activities
+          const { error: actError } = await supabase
+            .from("itinerary_activities")
+            .update({
+              title: editData.title,
+              updated_at: new Date().toISOString()
+            })
+            .eq("id", id);
+
+          if (actError) {
+            console.warn("Gagal update aktivitas:", actError.message);
+          }
+        }
+
+        // 3. Perbarui aturan penerima & daftar user penerima dengan rule_id yang valid
+        const { data: oldRules } = await supabase
+          .from("itinerary_recipient_rules")
+          .select("id")
+          .eq("itinerary_id", id);
+
+        if (oldRules && oldRules.length > 0) {
+          const oldRuleIds = oldRules.map(r => r.id);
+          await supabase
+            .from("itinerary_recipient_users")
+            .delete()
+            .in("rule_id", oldRuleIds);
+
+          await supabase
+            .from("itinerary_recipient_rules")
+            .delete()
+            .eq("itinerary_id", id);
+        }
+
+        const tlIds = tourleaders.map(t => t.id);
+        const muthIds = muthawifs.map(m => m.id);
+        const selectedTl = editData.selected_users.filter(uid => tlIds.includes(uid));
+        const selectedMuth = editData.selected_users.filter(uid => muthIds.includes(uid));
+
+        let rulesToCreate = [];
+        if (editData.recipient_type === "Semua Tour Leader") {
+          rulesToCreate = [{ role: "tour_leader", mode: "all", userIds: [] }];
+        } else if (editData.recipient_type === "Semua Muthawif") {
+          rulesToCreate = [{ role: "muthawif", mode: "all", userIds: [] }];
+        } else if (editData.recipient_type === "Semua Pengguna") {
+          rulesToCreate = [
+            { role: "tour_leader", mode: "all", userIds: [] },
+            { role: "muthawif", mode: "all", userIds: [] },
+          ];
+        } else {
+          if (selectedTl.length > 0) {
+            rulesToCreate.push({ role: "tour_leader", mode: "selected", userIds: selectedTl });
+          }
+          if (selectedMuth.length > 0) {
+            rulesToCreate.push({ role: "muthawif", mode: "selected", userIds: selectedMuth });
+          }
+        }
+
+        for (const rItem of rulesToCreate) {
+          const { data: insertedRule, error: ruleError } = await supabase
+            .from("itinerary_recipient_rules")
+            .insert([
+              {
+                itinerary_id: id,
+                recipient_role: rItem.role,
+                recipient_mode: rItem.mode,
+              }
+            ])
+            .select("id")
+            .single();
+
+          if (ruleError) throw ruleError;
+
+          if (rItem.mode === "selected" && insertedRule?.id && rItem.userIds.length > 0) {
+            const recipientRows = rItem.userIds.map(profileId => ({
+              rule_id: insertedRule.id,
+              profile_id: profileId,
+            }));
+
+            const { error: recUserError } = await supabase
+              .from("itinerary_recipient_users")
+              .insert(recipientRows);
+
+            if (recUserError) throw recUserError;
+          }
         }
       }
 
@@ -607,12 +781,21 @@ export default function EditItineraryContent({ id }) {
 
             {/* 02. Hari & Kegiatan */}
             <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-6 space-y-6">
-              <div className="space-y-1 pb-4 border-b border-slate-100">
-                <div className="flex items-center gap-2">
-                  <span className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 text-xs font-extrabold flex items-center justify-center">02</span>
-                  <h3 className="font-extrabold text-slate-900 text-base">Hari & Kegiatan</h3>
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 text-xs font-extrabold flex items-center justify-center">02</span>
+                    <h3 className="font-extrabold text-slate-900 text-base">Hari & Kegiatan</h3>
+                  </div>
+                  <p className="text-xs text-slate-400 pl-9">Edit rincian kota, tanggal, dan kegiatan harian tiap hari</p>
                 </div>
-                <p className="text-xs text-slate-400 pl-9">Edit rincian kota, tanggal, dan kegiatan harian tiap hari</p>
+                <button
+                  type="button"
+                  onClick={handleAddDay}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl transition-all shadow-sm cursor-pointer"
+                >
+                  <FiPlus className="w-3.5 h-3.5" /> Tambah Hari
+                </button>
               </div>
 
               {daysData.map((day) => (
@@ -627,6 +810,7 @@ export default function EditItineraryContent({ id }) {
                     </div>
                     <div className="flex items-center gap-2">
                       <button 
+                        type="button"
                         onClick={() => toggleDay(day.day_number)}
                         className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
                         title={openDays[day.day_number] ? "Tutup Akordion" : "Buka Akordion"}
