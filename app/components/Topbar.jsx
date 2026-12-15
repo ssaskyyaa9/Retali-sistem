@@ -8,6 +8,13 @@ import { useSidebar } from "@/app/context/SidebarContext";
 
 const VIEWED_STORAGE_KEY = "retali_viewed_notif_ids";
 
+const getNotifId = (notif, idx = 0) => {
+  if (notif && notif.id !== undefined && notif.id !== null && String(notif.id).trim() !== "") {
+    return String(notif.id);
+  }
+  return `idx-${idx}`;
+};
+
 export default function Topbar({
   title = "Muthawif",
   breadcrumbs = ["Dashboard", "Pengguna", "Muthawif"],
@@ -22,39 +29,36 @@ export default function Topbar({
   const [userEmail, setUserEmail] = useState("Loading...");
   const [userRole, setUserRole] = useState("Loading...");
 
-  // Daftar notifikasi yang dibaca oleh petugas (Tour Leader / Muthawif)
   const [notificationList, setNotificationList] = useState([]);
+  const [viewedIds, setViewedIds] = useState(() => new Set());
 
-  // Set ID notifikasi yang sudah permanen dilihat (greyed-out)
-  const [viewedIds, setViewedIds] = useState(new Set());
-
-  // Ref untuk menampung item yang terview selama dropdown sedang terbuka
   const pendingViewedRef = useRef(new Set());
-
   const notifRef = useRef(null);
   const profileRef = useRef(null);
   const scrollContainerRef = useRef(null);
 
-  // Load viewed IDs dari localStorage saat pertama kali dimuat
   useEffect(() => {
     try {
       const stored = localStorage.getItem(VIEWED_STORAGE_KEY);
       if (stored) {
-        setViewedIds(new Set(JSON.parse(stored)));
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) {
+          setViewedIds(new Set(parsed.map((item) => String(item))));
+        }
       }
     } catch (e) {
       console.error("Gagal membaca localStorage:", e);
     }
   }, []);
 
-  const loadNotifications = async () => {
+  const loadNotifications = useCallback(async () => {
     try {
       const data = await fetchPetugasReadNotifications(20);
-      setNotificationList(data);
+      setNotificationList(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error("Gagal memuat notifikasi:", err);
     }
-  };
+  }, []);
 
   useEffect(() => {
     async function getUserData() {
@@ -89,7 +93,6 @@ export default function Topbar({
     getUserData();
     loadNotifications();
 
-    // Supabase Realtime: saat petugas menandai notif dibaca di mobile, listview web langsung update
     const channel = supabase
       .channel("realtime-topbar-notif")
       .on(
@@ -110,7 +113,7 @@ export default function Topbar({
     }, 30000);
 
     const { data: authListener } = supabase.auth.onAuthStateChange(
-      async (event, session) => {
+      async (_event, session) => {
         if (session?.user) {
           setUserEmail(session.user.email);
 
@@ -143,32 +146,29 @@ export default function Topbar({
       supabase.removeChannel(channel);
       authListener.subscription.unsubscribe();
     };
-  }, []);
+  }, [loadNotifications]);
 
-  // Mengecek notifikasi mana saja yang sedang terlihat (terview) di scroll container
-  // Item yang terlihat dimasukkan ke pendingViewedRef (BELUM langsung di-greyout atau dikurangi saat masih terbuka)
   const checkVisibleItems = useCallback(() => {
     const container = scrollContainerRef.current;
     if (!container) return;
 
     const containerRect = container.getBoundingClientRect();
     const scrollTop = container.scrollTop;
-    const clientHeight = container.clientHeight > 0 ? container.clientHeight : 320;
+    const clientHeight =
+      container.clientHeight > 0 ? container.clientHeight : 320;
     const scrollBottom = scrollTop + clientHeight;
 
     const items = container.querySelectorAll("[data-notif-id]");
 
     items.forEach((item) => {
-      const id = item.getAttribute("data-notif-id");
+      const id = String(item.getAttribute("data-notif-id") || "").trim();
       if (!id || viewedIds.has(id)) return;
 
-      // Cek 1: Berdasarkan offsetTop relatif terhadap scroll container
       const itemTop = item.offsetTop;
       const itemHeight = item.offsetHeight || 65;
       const itemBottom = itemTop + itemHeight;
       const isVisibleOffset = itemBottom > scrollTop && itemTop < scrollBottom;
 
-      // Cek 2: Berdasarkan getBoundingClientRect
       let isVisibleRect = false;
       if (containerRect.height > 0) {
         const itemRect = item.getBoundingClientRect();
@@ -183,14 +183,21 @@ export default function Topbar({
     });
   }, [viewedIds]);
 
-  // Fungsi komit: saat dropdown ditutup, item yang terview baru diubah ke viewedIds & disimpan ke localStorage
   const commitPendingViewed = useCallback(() => {
     checkVisibleItems();
 
+    // Pastikan semua item yang sedang tampil di daftar juga ikut tercatat saat ditutup
+    notificationList.forEach((notif, idx) => {
+      const id = getNotifId(notif, idx);
+      if (id) {
+        pendingViewedRef.current.add(id);
+      }
+    });
+
     if (pendingViewedRef.current.size > 0) {
-      const newItems = Array.from(pendingViewedRef.current);
+      const newItems = Array.from(pendingViewedRef.current).map(String);
       setViewedIds((prev) => {
-        const updated = new Set([...prev, ...newItems]);
+        const updated = new Set([...Array.from(prev).map(String), ...newItems]);
         try {
           localStorage.setItem(
             VIEWED_STORAGE_KEY,
@@ -203,12 +210,10 @@ export default function Topbar({
       });
       pendingViewedRef.current = new Set();
     }
-  }, [checkVisibleItems]);
+  }, [checkVisibleItems, notificationList]);
 
-  // Handler buka/tutup dropdown lonceng notifikasi
   const handleToggleNotif = () => {
     if (isNotifOpen) {
-      // Saat ditutup sehabis diopen: baru greyout dan nomor berkurang!
       commitPendingViewed();
       setIsNotifOpen(false);
     } else {
@@ -217,7 +222,6 @@ export default function Topbar({
     }
   };
 
-  // Click outside listener: bila klik di luar saat dropdown terbuka, komit & tutup
   useEffect(() => {
     function handleClickOutside(event) {
       if (notifRef.current && !notifRef.current.contains(event.target)) {
@@ -238,7 +242,6 @@ export default function Topbar({
     };
   }, [isNotifOpen, commitPendingViewed]);
 
-  // Saat dropdown terbuka, deteksi item mana saja yang terlihat
   useEffect(() => {
     if (isNotifOpen) {
       checkVisibleItems();
@@ -279,9 +282,8 @@ export default function Topbar({
       : "U";
   };
 
-  // Jumlah notifikasi yang belum terview/greyed-out
   const unviewedCount = notificationList.filter(
-    (n) => !viewedIds.has(n.id)
+    (n, idx) => !viewedIds.has(getNotifId(n, idx))
   ).length;
 
   return (
@@ -329,6 +331,7 @@ export default function Topbar({
         <div className="flex items-center gap-4">
           <div ref={notifRef} className="relative">
             <button
+              type="button"
               onClick={handleToggleNotif}
               className="relative cursor-pointer p-2 bg-gray-50 hover:bg-gray-100 rounded-full text-gray-600 transition-colors focus:outline-none"
             >
@@ -378,17 +381,17 @@ export default function Topbar({
                   </div>
                 ) : (
                   notificationList.map((notif, idx) => {
-                    const isViewed = viewedIds.has(notif.id);
+                    const notifId = getNotifId(notif, idx);
+                    const isViewed = viewedIds.has(notifId);
 
                     return (
                       <div
-                        key={notif.id || idx}
-                        data-notif-id={notif.id}
+                        key={notifId}
+                        data-notif-id={notifId}
                         className={`p-4 transition-colors duration-300 hover:bg-gray-50 flex gap-3 ${
                           isViewed ? "bg-white" : "bg-amber-50/30"
                         }`}
                       >
-                        {/* Ikon sesuai warna stage jika belum dilihat, atau greyed-out jika sudah terview */}
                         <div
                           className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 transition-colors duration-300 ${
                             isViewed
@@ -424,7 +427,9 @@ export default function Topbar({
                                 : "font-bold text-gray-900"
                             } leading-snug transition-colors duration-300`}
                           >
-                            <span>{notif.stage ? notif.mainTitle : notif.title}</span>
+                            <span>
+                              {notif.stage ? notif.mainTitle : notif.title}
+                            </span>
                             {notif.stage && (
                               <span
                                 className={`ml-1 font-semibold ${
@@ -461,6 +466,7 @@ export default function Topbar({
               </div>
               <div className="pt-2 px-4 border-t border-gray-100 text-center">
                 <button
+                  type="button"
                   onClick={() => {
                     commitPendingViewed();
                     setIsNotifOpen(false);
@@ -476,6 +482,7 @@ export default function Topbar({
 
           <div ref={profileRef} className="relative">
             <button
+              type="button"
               onClick={() => {
                 setIsProfileOpen(!isProfileOpen);
                 setIsNotifOpen(false);
@@ -524,6 +531,7 @@ export default function Topbar({
 
               <div className="py-1">
                 <button
+                  type="button"
                   onClick={() => {
                     router.push("/profile");
                     setIsProfileOpen(false);
@@ -549,6 +557,7 @@ export default function Topbar({
 
               <div className="pt-1 border-t border-gray-100">
                 <button
+                  type="button"
                   onClick={() => {
                     setShowLogoutConfirm(true);
                     setIsProfileOpen(false);
@@ -612,12 +621,14 @@ export default function Topbar({
           </p>
           <div className="flex gap-3">
             <button
+              type="button"
               onClick={() => setShowLogoutConfirm(false)}
               className="flex-1 px-4 py-2.5 bg-[#1e2b43] text-white rounded-xl hover:bg-[#263754] transition-colors font-medium text-sm cursor-pointer"
             >
               Batal
             </button>
             <button
+              type="button"
               onClick={handleLogout}
               className="flex-1 px-4 py-2.5 bg-rose-500 text-white rounded-xl hover:bg-rose-600 transition-colors font-medium text-sm shadow-lg shadow-rose-500/20 cursor-pointer"
             >
