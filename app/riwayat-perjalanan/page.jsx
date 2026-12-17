@@ -3,7 +3,23 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Topbar from "@/app/components/Topbar";
 import { supabase } from "@/lib/supabase";
-import { TbRoute, TbSearch, TbLink, TbCheck, TbEye, TbX, TbUsers, TbStar, TbMessageDots, TbRefresh, TbLoader2, TbChevronDown, TbCalendar, TbUserCheck, TbSparkles, TbClipboardList, } from "react-icons/tb";
+import {
+  TbRoute,
+  TbSearch,
+  TbLink,
+  TbCheck,
+  TbEye,
+  TbX,
+  TbUsers,
+  TbStar,
+  TbMessageDots,
+  TbLoader2,
+  TbChevronDown,
+  TbCalendar,
+  TbUserCheck,
+  TbSparkles,
+  TbClipboardList,
+} from "react-icons/tb";
 
 const FORM_LINK_CONTOH = "https://forms.gle/5za5zDziAxoZBv6V8";
 const SURVEY_TABLE = "tour_leader_surveys_1447";
@@ -60,6 +76,32 @@ const extractTahunDariTeks = (...values) => {
     }
   }
   return "";
+};
+
+const formatTanggalAman = (val) => {
+  if (isEmptyOrNull(val)) return "-";
+  const str = String(val).trim();
+  const isoMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) {
+    const bulan = [
+      "Jan",
+      "Feb",
+      "Mar",
+      "Apr",
+      "Mei",
+      "Jun",
+      "Jul",
+      "Agu",
+      "Sep",
+      "Okt",
+      "Nov",
+      "Des",
+    ];
+    const mIdx = Number(isoMatch[2]) - 1;
+    const blnLabel = bulan[mIdx] || isoMatch[2];
+    return `${isoMatch[3]} ${blnLabel} ${isoMatch[1]}`;
+  }
+  return str;
 };
 
 const pickField = (raw, answers, keys, fallback = "") => {
@@ -350,7 +392,7 @@ function SearchableFilterBox({
               setKeyword("");
             }
           }}
-          className="w-full h-11 bg-white border border-slate-300/90 hover:border-slate-400 focus:border-[#1b3167] focus:ring-2 focus:ring-[#1b3167]/15 rounded-xl pl-3.5 pr-14 text-xs font-medium text-[#1e293b] placeholder:text-[#1e293b] placeholder:font-semibold focus:outline-none transition-all shadow-2xs truncate"
+          className="w-full h-11 bg-white border border-slate-300/90 hover:border-slate-400 focus:border-[#1b3167] focus:ring-2 focus:ring-[#1b3167]/15 rounded-xl pl-3.5 pr-14 text-xs font-normal text-[#1e293b] placeholder:text-slate-400 placeholder:font-normal focus:outline-none transition-all truncate"
         />
 
         <div className="absolute inset-y-0 right-0 flex items-center pr-2.5 gap-1">
@@ -361,7 +403,7 @@ function SearchableFilterBox({
                 e.stopPropagation();
                 handleSelect("ALL");
               }}
-              title="Reset pilihan"
+              title="Hapus pilihan"
               className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
             >
               <TbX className="w-3.5 h-3.5" />
@@ -412,7 +454,7 @@ function SearchableFilterBox({
 
             {filteredOptions.length === 0 ? (
               <li className="px-3.5 py-4 text-center text-slate-400 text-xs">
-                Tidak ada opsi yang cocok dengan "{keyword}"
+                Tidak ada opsi yang cocok dengan &quot;{keyword}&quot;
               </li>
             ) : (
               filteredOptions.map((opt) => {
@@ -477,40 +519,6 @@ export default function RiwayatPerjalananPage() {
   const [selectedDetail, setSelectedDetail] = useState(null);
   const [activeDetailTab, setActiveDetailTab] = useState("skor");
   const [copiedLink, setCopiedLink] = useState(false);
-
-  useEffect(() => {
-    const htmlEl = document.documentElement;
-    const bodyEl = document.body;
-
-    const prevHtmlOverflowX = htmlEl.style.overflowX;
-    const prevBodyOverflowX = bodyEl.style.overflowX;
-
-    htmlEl.style.overflowX = "hidden";
-    bodyEl.style.overflowX = "hidden";
-
-    const styleTag = document.createElement("style");
-    styleTag.setAttribute("data-hide-all-scrollbars", "true");
-    styleTag.textContent = `
-      html::-webkit-scrollbar,
-      body::-webkit-scrollbar,
-      *::-webkit-scrollbar {
-        display: none !important;
-        width: 0 !important;
-        height: 0 !important;
-      }
-      html, body, * {
-        -ms-overflow-style: none !important;
-        scrollbar-width: none !important;
-      }
-    `;
-    document.head.appendChild(styleTag);
-
-    return () => {
-      htmlEl.style.overflowX = prevHtmlOverflowX;
-      bodyEl.style.overflowX = prevBodyOverflowX;
-      styleTag.remove();
-    };
-  }, []);
 
   useEffect(() => {
     async function fetchSurveyData() {
@@ -685,20 +693,13 @@ export default function RiwayatPerjalananPage() {
     }
   };
 
-  const handleReset = () => {
-    setSelectedTahun("ALL");
-    setSelectedPaket("ALL");
-    setSelectedPetugas("ALL");
-    setSearchQuery("");
-  };
-
   const openDetailModal = (row) => {
     setSelectedDetail(row);
     setActiveDetailTab("skor");
   };
 
   return (
-    <div className="w-full bg-[#f4f7fb] min-h-screen flex flex-col text-[#1e293b]">
+    <div className="w-full bg-[#f4f7fb] min-h-screen flex flex-col text-[#1e293b] overflow-x-hidden">
       <Topbar
         title="Riwayat Perjalanan"
         breadcrumbs={["Dashboard", "Riwayat Perjalanan"]}
@@ -791,71 +792,58 @@ export default function RiwayatPerjalananPage() {
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl p-4 shadow-2xs border border-slate-200/80">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 flex-1">
-              <div className="relative lg:col-span-3">
-                <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                  <TbSearch className="w-4 h-4" />
-                </span>
-                <input
-                  type="text"
-                  placeholder="Cari nama, kloter, atau saran..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full h-11 border border-slate-300/90 hover:border-slate-400 focus:border-[#1b3167] focus:ring-2 focus:ring-[#1b3167]/15 rounded-xl pl-10 pr-3.5 text-xs text-[#1e293b] placeholder:text-slate-400 bg-white focus:outline-none transition-all shadow-2xs"
-                />
-              </div>
-
-              <div className="relative lg:col-span-2">
-                <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                  <TbCalendar className="w-4 h-4" />
-                </span>
-                <select
-                  aria-label="Filter per tahun"
-                  value={selectedTahun}
-                  onChange={(e) => setSelectedTahun(e.target.value)}
-                  className="w-full h-11 border border-slate-300/90 hover:border-slate-400 focus:border-[#1b3167] focus:ring-2 focus:ring-[#1b3167]/15 rounded-xl pl-9 pr-8 text-xs font-semibold text-[#1e293b] bg-white focus:outline-none transition-all shadow-2xs cursor-pointer appearance-none"
-                >
-                  {tahunOptions.map((thn) => (
-                    <option key={thn} value={thn}>
-                      {thn === "ALL" ? "Semua Tahun" : `Tahun ${thn}`}
-                    </option>
-                  ))}
-                </select>
-                <TbChevronDown className="w-4 h-4 text-slate-500 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
-              </div>
-
-              <SearchableFilterBox
-                ariaLabel="Filter per kloter"
-                value={selectedPaket}
-                onChange={setSelectedPaket}
-                options={paketOptions}
-                allLabel="Semua Kloter"
-                placeholder="Ketik / pilih kloter..."
-                className="lg:col-span-4"
-              />
-
-              <SearchableFilterBox
-                ariaLabel="Filter per petugas"
-                value={selectedPetugas}
-                onChange={setSelectedPetugas}
-                options={petugasOptions}
-                allLabel="Semua Petugas"
-                placeholder="Ketik / pilih petugas..."
-                className="lg:col-span-3"
-              />
-            </div>
-
-            <button
-              type="button"
-              onClick={handleReset}
-              className="h-11 bg-gradient-to-r from-[#1b3167] to-[#26417e] hover:from-[#122249] hover:to-[#1b3167] text-amber-200 px-5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all whitespace-nowrap cursor-pointer shadow-2xs shrink-0"
-            >
-              <TbRefresh className="w-4 h-4" />
-              <span>Reset</span>
-            </button>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 w-full">
+          <div className="relative lg:col-span-3">
+            <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+              <TbSearch className="w-4 h-4" />
+            </span>
+            <input
+              type="text"
+              placeholder="Cari nama, kloter, atau saran..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full h-11 border border-slate-300/90 hover:border-slate-400 focus:border-[#1b3167] focus:ring-2 focus:ring-[#1b3167]/15 rounded-xl pl-10 pr-3.5 text-xs font-normal text-[#1e293b] placeholder:text-slate-400 placeholder:font-normal bg-white focus:outline-none transition-all"
+            />
           </div>
+
+          <div className="relative lg:col-span-2">
+            <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+              <TbCalendar className="w-4 h-4" />
+            </span>
+            <select
+              aria-label="Filter per tahun"
+              value={selectedTahun}
+              onChange={(e) => setSelectedTahun(e.target.value)}
+              className="w-full h-11 border border-slate-300/90 hover:border-slate-400 focus:border-[#1b3167] focus:ring-2 focus:ring-[#1b3167]/15 rounded-xl pl-9 pr-8 text-xs font-normal text-[#1e293b] bg-white focus:outline-none transition-all cursor-pointer appearance-none"
+            >
+              {tahunOptions.map((thn) => (
+                <option key={thn} value={thn}>
+                  {thn === "ALL" ? "Semua Tahun" : `Tahun ${thn}`}
+                </option>
+              ))}
+            </select>
+            <TbChevronDown className="w-4 h-4 text-slate-500 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+          </div>
+
+          <SearchableFilterBox
+            ariaLabel="Filter per kloter"
+            value={selectedPaket}
+            onChange={setSelectedPaket}
+            options={paketOptions}
+            allLabel="Semua Kloter"
+            placeholder="Ketik / pilih kloter..."
+            className="lg:col-span-4"
+          />
+
+          <SearchableFilterBox
+            ariaLabel="Filter per petugas"
+            value={selectedPetugas}
+            onChange={setSelectedPetugas}
+            options={petugasOptions}
+            allLabel="Semua Petugas"
+            placeholder="Ketik / pilih petugas..."
+            className="lg:col-span-3"
+          />
         </div>
 
         {fetchError && (
@@ -984,12 +972,12 @@ export default function RiwayatPerjalananPage() {
               </button>
             </div>
 
-            <div className="px-6 py-3.5 bg-slate-50 border-b border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+            <div className="px-6 py-3.5 bg-slate-50 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
               <div className="bg-white border border-slate-200/80 rounded-xl px-3 py-2">
                 <p className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
                   Usia
                 </p>
-                <p className="font-bold text-[#0f172a] mt-0.5 truncate">
+                <p className="font-bold text-[#0f172a] mt-0.5 break-words">
                   {cleanText(selectedDetail.usia)}
                 </p>
               </div>
@@ -997,7 +985,7 @@ export default function RiwayatPerjalananPage() {
                 <p className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
                   Jenis Kelamin
                 </p>
-                <p className="font-bold text-[#0f172a] mt-0.5 truncate">
+                <p className="font-bold text-[#0f172a] mt-0.5 break-words">
                   {cleanText(selectedDetail.jenis_kelamin)}
                 </p>
               </div>
@@ -1005,7 +993,7 @@ export default function RiwayatPerjalananPage() {
                 <p className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
                   Petugas
                 </p>
-                <p className="font-bold text-[#0f172a] mt-0.5 truncate">
+                <p className="font-bold text-[#0f172a] mt-0.5 break-words leading-snug">
                   {cleanText(selectedDetail.petugas)}
                 </p>
               </div>
@@ -1013,13 +1001,8 @@ export default function RiwayatPerjalananPage() {
                 <p className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
                   Waktu Isi
                 </p>
-                <p className="font-bold text-[#0f172a] mt-0.5 truncate">
-                  {selectedDetail.response_timestamp
-                    ? new Date(selectedDetail.response_timestamp).toLocaleDateString(
-                        "id-ID",
-                        { day: "2-digit", month: "short", year: "numeric" }
-                      )
-                    : "-"}
+                <p className="font-bold text-[#0f172a] mt-0.5 break-words">
+                  {formatTanggalAman(selectedDetail.response_timestamp)}
                 </p>
               </div>
             </div>
@@ -1143,7 +1126,7 @@ export default function RiwayatPerjalananPage() {
                 <div className="space-y-3">
                   <DetailTextCard
                     label="21. Saran Tambahan"
-                    value={selectedDetail.saran_tambahan}
+                    value={selectedDetail.saran_travel}
                   />
                   <DetailTextCard
                     label="15. Kritik & Saran"
