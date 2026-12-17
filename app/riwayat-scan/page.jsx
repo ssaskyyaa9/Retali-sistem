@@ -64,7 +64,7 @@ export default function RiwayatScanPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [filterTanggal, setFilterTanggal] = useState("");
   const [filterKloter, setFilterKloter] = useState("");
-  const [listKloter, setListKloter] = useState([]); // <-- State untuk menampung kloter unik dari database
+  const [listKloter, setListKloter] = useState([]); // <-- State untuk menampung seluruh daftar kloter
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
   const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -87,22 +87,46 @@ export default function RiwayatScanPage() {
     setCurrentPage(1);
   };
 
-  // Fungsi untuk mengambil SEMUA daftar kloter unik yang ada di Supabase
+  // Fungsi untuk mengambil SEMUA daftar kloter dari tabel master "kloter" (fallback ke tabel scan)
   const fetchAllKloterList = async () => {
     try {
+      const { data: masterKloter, error: masterError } = await supabase
+        .from("kloter")
+        .select("name")
+        .order("name", { ascending: true });
+
+      if (!masterError && Array.isArray(masterKloter) && masterKloter.length > 0) {
+        const uniqueFromMaster = [
+          ...new Set(
+            masterKloter
+              .map((item) => String(item?.name ?? "").trim())
+              .filter(Boolean)
+          ),
+        ].sort((a, b) =>
+          a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" })
+        );
+
+        setListKloter(uniqueFromMaster);
+        return;
+      }
+
       const tableName = activeTab === "koper" ? "koper" : "passport_scans";
       const { data, error } = await supabase.from(tableName).select("kloter");
 
       if (!error && data) {
-        // Ambil nilai kloter yang unik, buang yang null/kosong, lalu urutkan
-        const uniqueKloter = [...new Set(data.map((item) => item.kloter).filter(Boolean))].sort((a, b) => {
-          // Sorting natural agar urut misal Kloter 1, Kloter 2, dst atau angka biasa
-          return String(a).localeCompare(String(b), undefined, { numeric: true });
-        });
+        const uniqueKloter = [
+          ...new Set(
+            data
+              .map((item) => String(item?.kloter ?? "").trim())
+              .filter(Boolean)
+          ),
+        ].sort((a, b) =>
+          a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" })
+        );
         setListKloter(uniqueKloter);
       }
     } catch (err) {
-      console.error("Error fetching unique kloter:", err);
+      console.error("Error fetching kloter list:", err);
     }
   };
 
@@ -182,6 +206,9 @@ export default function RiwayatScanPage() {
         fetchData();
         fetchAllKloterList();
       })
+      .on("postgres_changes", { event: "*", schema: "public", table: "kloter" }, () => {
+        fetchAllKloterList();
+      })
       .subscribe();
 
     return () => {
@@ -255,13 +282,13 @@ export default function RiwayatScanPage() {
     }
 
     worksheet['!cols'] = [
-      { wch: 18 }, // Kode Koper / Paspor
-      { wch: 25 }, // Nama Pemilik
-      { wch: 18 }, // Telepon
-      { wch: 15 }, // Kloter
-      { wch: 22 }, // Waktu Scan
-      { wch: 15 }, // Latitude
-      { wch: 15 }, // Longitude
+      { wch: 18 },
+      { wch: 25 },
+      { wch: 18 },
+      { wch: 15 },
+      { wch: 22 },
+      { wch: 15 },
+      { wch: 15 },
     ];
 
     const fileName = `Laporan_Riwayat_Scan_${activeTab === "koper" ? "Koper" : "Paspor"}_${new Date().toISOString().slice(0, 10)}.xlsx`;
@@ -430,7 +457,7 @@ export default function RiwayatScanPage() {
                 <input type="date" value={filterTanggal} onChange={(e) => setFilterTanggal(e.target.value)} className="w-full border border-gray-200 rounded-lg px-3.5 py-2.5 text-xs text-gray-600 bg-gray-50 focus:outline-none focus:border-[#263754] transition-colors" />
               </div>
 
-              {/* Kloter - Dinamis mengambil seluruh opsi unik dari database */}
+              {/* Kloter */}
               <div className="w-40">
                 <select
                   value={filterKloter}
@@ -438,8 +465,8 @@ export default function RiwayatScanPage() {
                   className="w-full border border-gray-200 rounded-lg px-3.5 py-2.5 text-xs text-gray-600 bg-gray-50 focus:outline-none focus:border-[#263754] transition-colors"
                 >
                   <option value="">Semua Kloter</option>
-                  {listKloter.map((kloterVal, idx) => (
-                    <option key={idx} value={kloterVal}>
+                  {listKloter.map((kloterVal) => (
+                    <option key={kloterVal} value={kloterVal}>
                       {kloterVal}
                     </option>
                   ))}
