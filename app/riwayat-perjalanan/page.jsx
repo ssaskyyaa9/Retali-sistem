@@ -6,7 +6,6 @@ import { supabase } from "@/lib/supabase";
 import {
   TbRoute,
   TbSearch,
-  TbLink,
   TbCheck,
   TbEye,
   TbX,
@@ -16,13 +15,28 @@ import {
   TbLoader2,
   TbChevronDown,
   TbCalendar,
+  TbFileExport,
+  TbArrowLeft,
   TbUserCheck,
-  TbSparkles,
-  TbClipboardList,
 } from "react-icons/tb";
 
-const FORM_LINK_CONTOH = "https://forms.gle/5za5zDziAxoZBv6V8";
-const SURVEY_TABLE = "tour_leader_surveys_1447";
+const SURVEY_TABLES = [
+  {
+    name: "tour_leader_surveys_1446",
+    hijriSeason: "1446 H",
+    defaultYear: "1446",
+  },
+  {
+    name: "tour_leader_surveys_1447",
+    hijriSeason: "1447 H",
+    defaultYear: "1447",
+  },
+  {
+    name: "tour_leader_surveys_1448",
+    hijriSeason: "1448 H",
+    defaultYear: "1448",
+  },
+];
 
 const isEmptyOrNull = (val) => {
   if (val === undefined || val === null) return true;
@@ -55,27 +69,174 @@ const isDummyText = (val) =>
     .toLowerCase()
     .includes("dummy");
 
-const extractPetugasDariPaket = (paket) => {
-  if (!paket || typeof paket !== "string") return "";
-  const match = paket.match(/\(([^)]+)\)\s*$/);
-  return match ? match[1].trim() : "";
+const sanitizePersonName = (val) => {
+  if (isEmptyOrNull(val)) return "";
+  const s = String(val)
+    .replace(/^\(+|\)+$/g, "")
+    .trim();
+  if (!s) return "";
+  if (/^\d+(\.\d+)?(\s*\/\s*\d+)?$/.test(s)) return "";
+  const lower = s.toLowerCase();
+  if (
+    lower.includes("kelebihannya") ||
+    lower.includes("kekurangannya") ||
+    lower.includes("sangat jelas") ||
+    lower.includes("membaur") ||
+    lower.includes("menerangkan") ||
+    s.length > 90
+  ) {
+    return "";
+  }
+  return s;
 };
 
-const extractTahunDariTeks = (...values) => {
-  for (const val of values) {
-    if (isEmptyOrNull(val)) continue;
-    const str = String(val).trim();
+const extractTrailingParenthesesBlock = (str) => {
+  const trimmed = str.trim();
+  if (!trimmed.endsWith(")")) return null;
 
-    const yearMatch = str.match(/\b(20\d{2})\b/);
-    if (yearMatch) return yearMatch[1];
+  let endIdx = trimmed.length - 1;
+  let depth = 0;
+  let openIdx = -1;
 
-    const parsed = new Date(str);
-    if (!Number.isNaN(parsed.getTime())) {
-      const yr = parsed.getFullYear();
-      if (yr >= 2000 && yr <= 2100) return String(yr);
+  for (let i = endIdx; i >= 0; i--) {
+    const ch = trimmed[i];
+    if (ch === ")") {
+      depth += 1;
+    } else if (ch === "(") {
+      depth -= 1;
+      if (depth === 0) {
+        openIdx = i;
+        break;
+      }
+    }
+  }
+
+  if (openIdx === -1) {
+    const lastOpen = trimmed.lastIndexOf("(");
+    if (lastOpen !== -1) {
+      let extraClosing = 0;
+      for (let i = trimmed.length - 1; i > lastOpen; i--) {
+        if (trimmed[i] === ")") extraClosing += 1;
+        else break;
+      }
+      const effectiveEnd = trimmed.length - Math.max(1, extraClosing - 1);
+      const inner = trimmed.slice(lastOpen + 1, effectiveEnd).trim();
+      return {
+        openIdx: lastOpen,
+        inner,
+      };
+    }
+    return null;
+  }
+
+  return {
+    openIdx,
+    inner: trimmed.slice(openIdx + 1, endIdx).trim(),
+  };
+};
+
+const parsePetugasDariPaket = (paket) => {
+  if (!paket || typeof paket !== "string") {
+    return { petugas: "", paketBersih: "" };
+  }
+
+  const trimmed = paket.trim();
+
+  const parenBlock = extractTrailingParenthesesBlock(trimmed);
+  if (parenBlock) {
+    const candidate = sanitizePersonName(parenBlock.inner);
+    if (candidate && !/^\d{4}$/.test(candidate)) {
+      const cleanedPaket = trimmed.slice(0, parenBlock.openIdx).trim();
+      return {
+        petugas: candidate,
+        paketBersih: cleanedPaket || trimmed,
+      };
+    }
+  }
+
+  const attachedAfterYearMatch = trimmed.match(
+    /(\b(?:19|20)\d{2})((?:Ust\.?|Ustadz|Ustadzah|Pak|Bu|Ibu|Sdr\.?|Sdri\.?|H\.?|Hj\.?|Dr\.?|KH\.?)[A-Za-zÀ-ÿ\s.&,'/-]+)$/i
+  );
+  if (attachedAfterYearMatch) {
+    const yearPart = attachedAfterYearMatch[1];
+    const candidate = sanitizePersonName(attachedAfterYearMatch[2]);
+    if (candidate) {
+      const yearEndIdx = attachedAfterYearMatch.index + yearPart.length;
+      const cleanedPaket = trimmed.slice(0, yearEndIdx).trim();
+      return {
+        petugas: candidate,
+        paketBersih: cleanedPaket || trimmed,
+      };
+    }
+  }
+
+  const spacedTitleMatch = trimmed.match(
+    /\s+((?:Ust\.?|Ustadz|Ustadzah|Pak|Bu|Ibu|Sdr\.?|Sdri\.?|H\.?|Hj\.?|Dr\.?|KH\.?)\s+[A-Za-zÀ-ÿ\s.&,'/-]+)$/i
+  );
+  if (spacedTitleMatch) {
+    const candidate = sanitizePersonName(spacedTitleMatch[1]);
+    if (candidate) {
+      const cleanedPaket = trimmed.slice(0, spacedTitleMatch.index).trim();
+      return {
+        petugas: candidate,
+        paketBersih: cleanedPaket || trimmed,
+      };
+    }
+  }
+
+  return { petugas: "", paketBersih: trimmed };
+};
+
+const findByLooseKey = (obj, patterns) => {
+  if (!obj || typeof obj !== "object") return "";
+  const entries = Object.entries(obj);
+  for (const pat of patterns) {
+    for (const [k, v] of entries) {
+      if (pat.test(k) && !isEmptyOrNull(v)) {
+        return v;
+      }
     }
   }
   return "";
+};
+
+const pickField = (raw, answers, keys, loosePatterns = [], fallback = "") => {
+  for (const key of keys) {
+    if (
+      raw &&
+      Object.prototype.hasOwnProperty.call(raw, key) &&
+      !isEmptyOrNull(raw[key])
+    ) {
+      return raw[key];
+    }
+  }
+  if (answers && typeof answers === "object") {
+    for (const key of keys) {
+      if (
+        Object.prototype.hasOwnProperty.call(answers, key) &&
+        !isEmptyOrNull(answers[key])
+      ) {
+        return answers[key];
+      }
+    }
+  }
+  if (loosePatterns.length > 0) {
+    const fromRaw = findByLooseKey(raw, loosePatterns);
+    if (!isEmptyOrNull(fromRaw)) return fromRaw;
+    const fromAns = findByLooseKey(answers, loosePatterns);
+    if (!isEmptyOrNull(fromAns)) return fromAns;
+  }
+  return fallback;
+};
+
+const extractTahunHijriah = (meta, explicitYear, paketUmrah) => {
+  for (const val of [explicitYear, paketUmrah]) {
+    if (isEmptyOrNull(val)) continue;
+    const str = String(val).trim();
+    const hMatch = str.match(/\b(14\d{2})\b/);
+    if (hMatch) return hMatch[1];
+  }
+  return meta?.defaultYear || "";
 };
 
 const formatTanggalAman = (val) => {
@@ -104,30 +265,63 @@ const formatTanggalAman = (val) => {
   return str;
 };
 
-const pickField = (raw, answers, keys, fallback = "") => {
-  for (const key of keys) {
-    if (
-      raw &&
-      Object.prototype.hasOwnProperty.call(raw, key) &&
-      !isEmptyOrNull(raw[key])
-    ) {
-      return raw[key];
-    }
-  }
-  if (answers && typeof answers === "object") {
-    for (const key of keys) {
-      if (
-        Object.prototype.hasOwnProperty.call(answers, key) &&
-        !isEmptyOrNull(answers[key])
-      ) {
-        return answers[key];
-      }
-    }
-  }
-  return fallback;
+const rataRataAngka = (nums) => {
+  const valid = nums.filter(
+    (n) => typeof n === "number" && Number.isFinite(n) && n > 0
+  );
+  if (valid.length === 0) return null;
+  return valid.reduce((a, b) => a + b, 0) / valid.length;
 };
 
-const normalizeRow = (raw, idx) => {
+const formatSkor = (val) => {
+  if (val === null || val === undefined || !Number.isFinite(val) || val <= 0) {
+    return "-";
+  }
+  return val.toFixed(1);
+};
+
+const isCompletelyEmptyRow = (row) => {
+  const hasAnyText = [
+    row.nama_jamaah,
+    row.paket_umroh,
+    row.usia,
+    row.jenis_kelamin,
+    row.tl_name,
+    row.mutthawif_name,
+    row.petugas,
+    row.ekspektasi,
+    row.rekomendasi,
+    row.keinginan_kembali,
+    row.hal_disukai_layanan,
+    row.kritik_saran,
+    row.bimbingan_ibadah,
+    row.pengalaman_spiritual,
+    row.pelajaran_baru,
+    row.hal_disukai_perjalanan,
+    row.hal_perlu_diperbaiki,
+    row.saran_tambahan,
+    row.catatan_tl,
+    row.catatan_muthawif,
+    row.notes,
+  ].some((val) => !isEmptyOrNull(val));
+
+  const hasAnyScore = [
+    row.skor_keseluruhan,
+    row.skor_manasik,
+    row.skor_tl,
+    row.skor_muthawif,
+    row.skor_hotel_madinah,
+    row.skor_hotel_mekkah,
+    row.skor_makan_madinah,
+    row.skor_makan_mekkah,
+    row.skor_transportasi,
+    row.skor_keberangkatan,
+  ].some((n) => typeof n === "number" && Number.isFinite(n) && n > 0);
+
+  return !hasAnyText && !hasAnyScore;
+};
+
+const normalizeRow = (raw, idx, meta) => {
   let answers = {};
   if (raw?.answers && typeof raw.answers === "object") {
     answers = raw.answers;
@@ -140,69 +334,137 @@ const normalizeRow = (raw, idx) => {
   }
 
   const namaJamaah = String(
-    pickField(raw, answers, ["nama_jamaah", "Nama Jamaah", "nama"])
+    pickField(
+      raw,
+      answers,
+      ["nama_jamaah", "Nama Jamaah", "nama", "full_name", "jamaah"],
+      [/^nama.?jamaah$/i, /^nama$/i]
+    )
   ).trim();
 
-  const paketUmrah = String(
-    pickField(raw, answers, [
-      "paket_umrah",
-      "paket_umroh",
-      "Paket Umrah",
-      "nama_kloter",
-      "kloter",
-    ])
+  const paketAsli = String(
+    pickField(
+      raw,
+      answers,
+      [
+        "paket_umrah",
+        "paket_umroh",
+        "Paket Umrah",
+        "nama_kloter",
+        "kloter",
+        "paket",
+        "nama_paket",
+      ],
+      [/^paket/i, /kloter/i, /umr[ao]h/i]
+    )
   ).trim();
 
-  const usia = String(pickField(raw, answers, ["usia", "Usia"])).trim();
+  const usia = String(
+    pickField(raw, answers, ["usia", "Usia", "umur"], [/^usia$/i, /^umur$/i])
+  ).trim();
+
   const jenisKelamin = String(
-    pickField(raw, answers, ["jenis_kelamin", "Jenis Kelamin"])
+    pickField(
+      raw,
+      answers,
+      ["jenis_kelamin", "Jenis Kelamin", "gender"],
+      [/kelamin/i, /gender/i]
+    )
   ).trim();
 
-  const petugas = String(
-    pickField(raw, answers, [
-      "petugas",
-      "Petugas",
-      "nama_petugas",
-      "tour_leader",
-      "tl",
-      "muthawif",
-      "muthawwif",
-    ]) ||
-      extractPetugasDariPaket(paketUmrah) ||
-      ""
-  ).trim();
+  const tlName = sanitizePersonName(
+    pickField(
+      raw,
+      answers,
+      ["tour_leader", "nama_tl", "tl_name", "Tour Leader", "Nama TL"],
+      [/^nama.?tl$/i, /^tour.?leader$/i, /^tl.?name$/i]
+    )
+  );
+
+  const mutthawifName = sanitizePersonName(
+    pickField(
+      raw,
+      answers,
+      [
+        "muthawwif",
+        "muthawif",
+        "nama_muthawwif",
+        "nama_muthawif",
+        "mutthawif_name",
+        "Nama Muthawwif",
+      ],
+      [/^nama.?muth/i, /^muth+[a-z]*if$/i]
+    )
+  );
+
+  const petugasDariField = sanitizePersonName(
+    pickField(
+      raw,
+      answers,
+      ["petugas", "Petugas", "nama_petugas"],
+      [/^nama.?petugas$/i, /^petugas$/i]
+    )
+  );
+
+  const parsedPaket = parsePetugasDariPaket(paketAsli);
+  const petugasDariPaket = parsedPaket.petugas;
+
+  const petugasGabungan =
+    [tlName, mutthawifName].filter(Boolean).join(" & ") ||
+    petugasDariField ||
+    petugasDariPaket ||
+    "";
+
+  const paketBersih =
+    !tlName && !mutthawifName && !petugasDariField && petugasDariPaket
+      ? parsedPaket.paketBersih
+      : paketAsli;
 
   const seasonLabel = String(
-    pickField(raw, answers, ["season_label"], "1447 H")
+    pickField(raw, answers, ["season_label"], [], meta?.hijriSeason || "")
   ).trim();
 
-  const responseTimestamp = pickField(raw, answers, [
-    "response_timestamp",
-    "created_at",
-    "tanggal_isi",
-    "Timestamp",
-  ]);
+  const responseTimestamp = pickField(
+    raw,
+    answers,
+    ["response_timestamp", "created_at", "tanggal_isi", "Timestamp", "timestamp"],
+    [/timestamp/i, /tanggal/i, /created_at/i]
+  );
 
-  const tahun = extractTahunDariTeks(paketUmrah, responseTimestamp);
+  const explicitYear = pickField(
+    raw,
+    answers,
+    ["tahun", "Tahun", "year"],
+    [/^tahun$/i, /^year$/i]
+  );
 
-  const skorKeseluruhan = pickField(raw, answers, ["q1_kepuasan"], 0);
-  const skorManasik = pickField(raw, answers, ["q2_manasik"], 0);
-  const skorTl = pickField(raw, answers, ["q3_tour_leader"], 0);
+  const tahun = extractTahunHijriah(meta, explicitYear, paketAsli);
+
+  const skorKeseluruhan = toNumber(pickField(raw, answers, ["q1_kepuasan"], 0));
+  const skorManasik = toNumber(pickField(raw, answers, ["q2_manasik"], 0));
+  const skorTl = toNumber(pickField(raw, answers, ["q3_tour_leader"], 0));
   const catatanTl = pickField(raw, answers, ["q3_2_kelebihan_kekurangan_tl"]);
-  const skorMuthawif = pickField(raw, answers, ["q4_muthawwif"], 0);
+  const skorMuthawif = toNumber(pickField(raw, answers, ["q4_muthawwif"], 0));
   const catatanMuthawif = pickField(raw, answers, [
     "q4_2_kelebihan_kekurangan_muthawwif",
   ]);
-  const skorHotelMadinah = pickField(raw, answers, ["q5_hotel_madinah"], 0);
-  const skorHotelMekkah = pickField(raw, answers, ["q6_hotel_mekkah"], 0);
-  const skorMakanMadinah = pickField(raw, answers, ["q7_makanan_madinah"], 0);
-  const skorMakanMekkah = pickField(raw, answers, ["q8_makanan_mekkah"], 0);
-  const skorTransportasi = pickField(raw, answers, ["q9_transportasi"], 0);
-  const skorKeberangkatan = pickField(
-    raw,
-    answers,
-    ["q10_keberangkatan_kepulangan"],
-    0
+  const skorHotelMadinah = toNumber(
+    pickField(raw, answers, ["q5_hotel_madinah"], 0)
+  );
+  const skorHotelMekkah = toNumber(
+    pickField(raw, answers, ["q6_hotel_mekkah"], 0)
+  );
+  const skorMakanMadinah = toNumber(
+    pickField(raw, answers, ["q7_makanan_madinah"], 0)
+  );
+  const skorMakanMekkah = toNumber(
+    pickField(raw, answers, ["q8_makanan_mekkah"], 0)
+  );
+  const skorTransportasi = toNumber(
+    pickField(raw, answers, ["q9_transportasi"], 0)
+  );
+  const skorKeberangkatan = toNumber(
+    pickField(raw, answers, ["q10_keberangkatan_kepulangan"], 0)
   );
 
   const ekspektasi = pickField(raw, answers, ["q11_ekspektasi"]);
@@ -226,11 +488,7 @@ const normalizeRow = (raw, idx) => {
     "saran_travel",
     "saran_tambahan",
   ]);
-
   const notes = pickField(raw, answers, ["notes"]);
-  const surveyTitle = pickField(raw, answers, ["survey_title"]);
-  const respondentEmail = pickField(raw, answers, ["respondent_email"]);
-  const respondentPhone = pickField(raw, answers, ["respondent_phone"]);
 
   const saranUtama = !isEmptyOrNull(saranTambahan)
     ? String(saranTambahan).trim()
@@ -238,26 +496,40 @@ const normalizeRow = (raw, idx) => {
     ? String(kritikSaran).trim()
     : "";
 
+  const skorMakanan = rataRataAngka([skorMakanMadinah, skorMakanMekkah]);
+  const skorHotel = rataRataAngka([skorHotelMadinah, skorHotelMekkah]);
+  const rataRataSemua = rataRataAngka([
+    skorKeseluruhan,
+    skorManasik,
+    skorTl,
+    skorMuthawif,
+    skorHotelMadinah,
+    skorHotelMekkah,
+    skorMakanMadinah,
+    skorMakanMekkah,
+    skorTransportasi,
+    skorKeberangkatan,
+  ]);
+
   return {
-    id: raw?.id ?? `${idx + 1}`,
+    id: `${meta?.name || "tbl"}-${raw?.id ?? idx + 1}`,
+    source_table: meta?.name || "",
     nama_jamaah: namaJamaah,
-    paket_umroh: paketUmrah,
+    paket_umroh: paketBersih || paketAsli,
     usia,
     jenis_kelamin: jenisKelamin,
-    petugas,
+    tl_name: tlName,
+    mutthawif_name: mutthawifName,
+    petugas: petugasGabungan,
     tahun,
     season_label: seasonLabel,
     response_timestamp: responseTimestamp,
     created_at: raw?.created_at || "",
-    survey_title: surveyTitle,
-    respondent_email: respondentEmail,
-    respondent_phone: respondentPhone,
-    notes,
     skor_keseluruhan: skorKeseluruhan,
     skor_manasik: skorManasik,
-    skor_tl: skorTl,
+    skor_tl: skorTl > 0 ? skorTl : null,
     catatan_tl: catatanTl,
-    skor_muthawif: skorMuthawif,
+    skor_muthawif: skorMuthawif > 0 ? skorMuthawif : null,
     catatan_muthawif: catatanMuthawif,
     skor_hotel_madinah: skorHotelMadinah,
     skor_hotel_mekkah: skorHotelMekkah,
@@ -265,6 +537,9 @@ const normalizeRow = (raw, idx) => {
     skor_makan_mekkah: skorMakanMekkah,
     skor_transportasi: skorTransportasi,
     skor_keberangkatan: skorKeberangkatan,
+    skor_makanan: skorMakanan,
+    skor_hotel: skorHotel,
+    rata_rata: rataRataSemua,
     ekspektasi,
     rekomendasi,
     keinginan_kembali: keinginanKembali,
@@ -277,57 +552,33 @@ const normalizeRow = (raw, idx) => {
     hal_perlu_diperbaiki: halPerluDiperbaiki,
     saran_tambahan: saranTambahan,
     saran_travel: saranUtama,
+    notes,
   };
 };
 
-const hasMeaningfulData = (item) => {
-  const hasIdentityOrText = [
-    item.nama_jamaah,
-    item.paket_umroh,
-    item.usia,
-    item.jenis_kelamin,
-    item.saran_travel,
-    item.kritik_saran,
-    item.hal_disukai_layanan,
-    item.hal_disukai_perjalanan,
-    item.pengalaman_spiritual,
-  ].some((val) => !isEmptyOrNull(val));
+async function fetchSingleSurveyTable(meta) {
+  const { data, error } = await supabase.from(meta.name).select("*").limit(5000);
 
-  const hasScore = [
-    item.skor_keseluruhan,
-    item.skor_manasik,
-    item.skor_tl,
-    item.skor_muthawif,
-    item.skor_hotel_madinah,
-    item.skor_hotel_mekkah,
-    item.skor_makan_madinah,
-    item.skor_makan_mekkah,
-    item.skor_transportasi,
-    item.skor_keberangkatan,
-  ].some((val) => toNumber(val) > 0);
+  if (error) {
+    return {
+      rows: [],
+      error: `${meta.name}: ${error.message}`,
+    };
+  }
 
-  return hasIdentityOrText || hasScore;
-};
+  const rows = Array.isArray(data)
+    ? data
+        .map((row, idx) => normalizeRow(row, idx, meta))
+        .filter(
+          (row) =>
+            !isCompletelyEmptyRow(row) &&
+            !isDummyText(row.nama_jamaah) &&
+            !isDummyText(row.saran_travel)
+        )
+    : [];
 
-const getRataRataItem = (item) => {
-  const fields = [
-    item.skor_keseluruhan,
-    item.skor_manasik,
-    item.skor_tl,
-    item.skor_muthawif,
-    item.skor_hotel_madinah,
-    item.skor_hotel_mekkah,
-    item.skor_makan_madinah,
-    item.skor_makan_mekkah,
-    item.skor_transportasi,
-    item.skor_keberangkatan,
-  ]
-    .map(toNumber)
-    .filter((n) => n > 0);
-
-  if (fields.length === 0) return 0;
-  return fields.reduce((a, b) => a + b, 0) / fields.length;
-};
+  return { rows, error: "" };
+}
 
 function SearchableFilterBox({
   value,
@@ -392,7 +643,7 @@ function SearchableFilterBox({
               setKeyword("");
             }
           }}
-          className="w-full h-11 bg-white border border-slate-300/90 hover:border-slate-400 focus:border-[#1b3167] focus:ring-2 focus:ring-[#1b3167]/15 rounded-xl pl-3.5 pr-14 text-xs font-normal text-[#1e293b] placeholder:text-slate-400 placeholder:font-normal focus:outline-none transition-all truncate"
+          className="w-full h-11 bg-white border border-slate-300/90 hover:border-slate-400 focus:border-[#1b3167] focus:ring-2 focus:ring-[#1b3167]/15 rounded-xl pl-3.5 pr-14 text-xs font-medium text-[#1e293b] placeholder:text-slate-400 placeholder:font-normal focus:outline-none transition-all truncate"
         />
 
         <div className="absolute inset-y-0 right-0 flex items-center pr-2.5 gap-1">
@@ -492,7 +743,7 @@ function DetailTextCard({ label, value }) {
   const isBlank = display === "-";
 
   return (
-    <div className="bg-slate-50/90 border border-slate-200/85 rounded-xl p-3.5">
+    <div className="print-card bg-white border border-slate-200/90 rounded-xl p-3.5 shadow-2xs">
       <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
         {label}
       </p>
@@ -508,7 +759,7 @@ function DetailTextCard({ label, value }) {
 }
 
 export default function RiwayatPerjalananPage() {
-  const [dataList, setDataList] = useState([]);
+  const [rawRows, setRawRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState("");
 
@@ -516,77 +767,149 @@ export default function RiwayatPerjalananPage() {
   const [selectedPaket, setSelectedPaket] = useState("ALL");
   const [selectedPetugas, setSelectedPetugas] = useState("ALL");
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedDetail, setSelectedDetail] = useState(null);
-  const [activeDetailTab, setActiveDetailTab] = useState("skor");
-  const [copiedLink, setCopiedLink] = useState(false);
+  const [searchJamaah, setSearchJamaah] = useState("");
+
+  const [viewMode, setViewMode] = useState("kloter");
+  const [activeKloter, setActiveKloter] = useState(null);
+  const [selectedJamaah, setSelectedJamaah] = useState(null);
 
   useEffect(() => {
-    async function fetchSurveyData() {
+    async function fetchAllSurveyTables() {
       setLoading(true);
       setFetchError("");
 
       try {
-        let { data, error } = await supabase
-          .from(SURVEY_TABLE)
-          .select("*")
-          .order("created_at", { ascending: false })
-          .limit(2000);
+        const results = await Promise.all(
+          SURVEY_TABLES.map((meta) => fetchSingleSurveyTable(meta))
+        );
 
-        if (error) {
-          const fallback = await supabase
-            .from(SURVEY_TABLE)
-            .select("*")
-            .limit(2000);
-          data = fallback.data;
-          error = fallback.error;
-        }
+        const combinedRows = results.flatMap((res) => res.rows);
+        const errors = results.map((res) => res.error).filter(Boolean);
 
-        if (error) {
-          console.error("Error mengambil data survei:", error);
-          setFetchError(
-            error.message || "Gagal mengambil data survei dari Supabase."
-          );
-          setDataList([]);
-        } else if (Array.isArray(data)) {
-          const cleanedRows = data
-            .map((row, idx) => normalizeRow(row, idx))
-            .filter(
-              (row) =>
-                hasMeaningfulData(row) &&
-                !isDummyText(row.nama_jamaah) &&
-                !isDummyText(row.saran_travel)
-            );
-          setDataList(cleanedRows);
-        } else {
-          setDataList([]);
+        setRawRows(combinedRows);
+
+        if (combinedRows.length === 0 && errors.length > 0) {
+          setFetchError(errors.join(" | "));
+        } else if (errors.length > 0) {
+          setFetchError(`Sebagian tabel gagal dimuat: ${errors.join(" | ")}`);
         }
       } catch (err) {
-        console.error("Gagal memuat riwayat perjalanan:", err);
+        console.error("Gagal memuat data dari tabel survei:", err);
         setFetchError("Terjadi kesalahan saat memuat data dari Supabase.");
-        setDataList([]);
+        setRawRows([]);
       } finally {
         setLoading(false);
       }
     }
 
-    fetchSurveyData();
+    fetchAllSurveyTables();
   }, []);
+
+  const kloterRekapList = useMemo(() => {
+    const grouped = new Map();
+
+    rawRows.forEach((row) => {
+      const kloterLabel = cleanText(row.paket_umroh, "Kloter Tanpa Nama");
+      const rowYearNum = Number(row.tahun) || 0;
+      const key = `${row.tahun || ""}|${kloterLabel.toLowerCase()}`;
+
+      if (!grouped.has(key)) {
+        grouped.set(key, {
+          key,
+          kloter: kloterLabel,
+          tahun: row.tahun,
+          tahunNum: rowYearNum,
+          season_label: row.season_label || "",
+          tlSet: new Set(),
+          mutthawifSet: new Set(),
+          petugasSet: new Set(),
+          makananScores: [],
+          tlScores: [],
+          mutthawifScores: [],
+          hotelScores: [],
+          overallScores: [],
+          saranList: [],
+          responden: [],
+        });
+      }
+
+      const item = grouped.get(key);
+      if (rowYearNum > item.tahunNum) {
+        item.tahunNum = rowYearNum;
+        if (row.tahun) item.tahun = row.tahun;
+      }
+
+      if (!isEmptyOrNull(row.tl_name)) item.tlSet.add(row.tl_name);
+      if (!isEmptyOrNull(row.mutthawif_name)) {
+        item.mutthawifSet.add(row.mutthawif_name);
+      }
+      if (!isEmptyOrNull(row.petugas)) item.petugasSet.add(row.petugas);
+
+      if (row.skor_makanan) item.makananScores.push(row.skor_makanan);
+      if (row.skor_tl) item.tlScores.push(row.skor_tl);
+      if (row.skor_muthawif) item.mutthawifScores.push(row.skor_muthawif);
+      if (row.skor_hotel) item.hotelScores.push(row.skor_hotel);
+      if (row.rata_rata) item.overallScores.push(row.rata_rata);
+
+      if (
+        !isEmptyOrNull(row.saran_travel) &&
+        !["tidak ada", "tidak"].includes(
+          String(row.saran_travel).trim().toLowerCase()
+        )
+      ) {
+        item.saranList.push(row.saran_travel);
+      }
+
+      item.responden.push(row);
+    });
+
+    return Array.from(grouped.values())
+      .sort((a, b) => {
+        if (b.tahunNum !== a.tahunNum) return b.tahunNum - a.tahunNum;
+        return a.kloter.localeCompare(b.kloter, "id");
+      })
+      .map((g) => {
+        const tlText = Array.from(g.tlSet).join(", ");
+        const mutthawifText = Array.from(g.mutthawifSet).join(", ");
+        const namaPetugas =
+          [tlText, mutthawifText].filter(Boolean).join(" & ") ||
+          Array.from(g.petugasSet).join(", ") ||
+          "-";
+
+        return {
+          key: g.key,
+          kloter: g.kloter,
+          tahun: g.tahun,
+          tahunNum: g.tahunNum,
+          season_label: g.season_label,
+          tl_mutthawif: namaPetugas,
+          jumlah_responden: g.responden.length,
+          nilai_makanan: rataRataAngka(g.makananScores),
+          nilai_tl: rataRataAngka(g.tlScores),
+          nilai_mutthawif: rataRataAngka(g.mutthawifScores),
+          nilai_hotel: rataRataAngka(g.hotelScores),
+          rata_rata: rataRataAngka(g.overallScores),
+          saranList: g.saranList,
+          responden: g.responden,
+        };
+      });
+  }, [rawRows]);
 
   const tahunOptions = useMemo(() => {
     const unique = Array.from(
-      new Set(dataList.map((d) => d.tahun).filter(Boolean))
+      new Set(kloterRekapList.map((d) => d.tahun).filter(Boolean))
     ).sort((a, b) => Number(b) - Number(a));
     return ["ALL", ...unique];
-  }, [dataList]);
+  }, [kloterRekapList]);
 
   const dataByTahun = useMemo(() => {
-    if (selectedTahun === "ALL") return dataList;
-    return dataList.filter((d) => d.tahun === selectedTahun);
-  }, [dataList, selectedTahun]);
+    if (selectedTahun === "ALL") return kloterRekapList;
+    return kloterRekapList.filter((d) => String(d.tahun) === String(selectedTahun));
+  }, [kloterRekapList, selectedTahun]);
 
   const paketOptions = useMemo(() => {
     const unique = Array.from(
-      new Set(dataByTahun.map((d) => d.paket_umroh).filter(Boolean))
+      new Set(dataByTahun.map((d) => d.kloter).filter(Boolean))
     );
     return ["ALL", ...unique];
   }, [dataByTahun]);
@@ -596,12 +919,11 @@ export default function RiwayatPerjalananPage() {
       selectedPaket === "ALL"
         ? dataByTahun
         : dataByTahun.filter(
-            (d) =>
-              d.paket_umroh.toLowerCase() === selectedPaket.toLowerCase()
+            (d) => d.kloter.toLowerCase() === selectedPaket.toLowerCase()
           );
 
     const unique = Array.from(
-      new Set(sumber.map((d) => d.petugas).filter(Boolean))
+      new Set(sumber.map((d) => d.tl_mutthawif).filter((p) => p && p !== "-"))
     );
     return ["ALL", ...unique];
   }, [dataByTahun, selectedPaket]);
@@ -618,436 +940,651 @@ export default function RiwayatPerjalananPage() {
     }
   }, [petugasOptions, selectedPetugas]);
 
-  const filteredData = useMemo(() => {
+  const filteredKloter = useMemo(() => {
     return dataByTahun.filter((item) => {
-      if (isDummyText(item.nama_jamaah) || isDummyText(item.saran_travel)) {
-        return false;
-      }
-
       const matchPaket =
         selectedPaket === "ALL" ||
-        item.paket_umroh.toLowerCase() === selectedPaket.toLowerCase();
+        item.kloter.toLowerCase() === selectedPaket.toLowerCase();
 
       const matchPetugas =
         selectedPetugas === "ALL" ||
-        (item.petugas || "")
-          .toLowerCase()
-          .includes(selectedPetugas.toLowerCase());
+        item.tl_mutthawif.toLowerCase().includes(selectedPetugas.toLowerCase());
 
       const q = searchQuery.trim().toLowerCase();
-      const ringkasanTeks = [
-        item.nama_jamaah,
-        item.paket_umroh,
-        item.usia,
-        item.jenis_kelamin,
-        item.petugas,
+      const haystack = [
+        item.kloter,
+        item.tl_mutthawif,
         item.tahun,
         item.season_label,
-        item.hal_disukai_layanan,
-        item.hal_disukai_perjalanan,
-        item.hal_perlu_diperbaiki,
-        item.saran_travel,
-        item.pengalaman_spiritual,
+        ...item.saranList,
       ]
         .filter(Boolean)
         .join(" ")
         .toLowerCase();
 
-      const matchSearch = !q || ringkasanTeks.includes(q);
+      const matchSearch = !q || haystack.includes(q);
       return matchPaket && matchPetugas && matchSearch;
     });
   }, [dataByTahun, selectedPaket, selectedPetugas, searchQuery]);
 
+  const filteredResponden = useMemo(() => {
+    const list = activeKloter?.responden || [];
+    const q = searchJamaah.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((org) =>
+      [org.nama_jamaah, org.usia, org.jenis_kelamin]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [activeKloter, searchJamaah]);
+
   const stats = useMemo(() => {
-    const totalResponden = filteredData.length;
-    const totalSaran = filteredData.filter((d) => {
-      const s = String(d.saran_travel || "").trim().toLowerCase();
-      return Boolean(
-        s &&
-          s !== "-" &&
-          s !== "null" &&
-          s !== "tidak ada" &&
-          s !== "tidak" &&
-          !s.includes("dummy")
-      );
-    }).length;
-
+    const totalKloter = filteredKloter.length;
+    const totalResponden = filteredKloter.reduce(
+      (acc, cur) => acc + cur.jumlah_responden,
+      0
+    );
+    const allAvgs = filteredKloter
+      .map((d) => d.rata_rata)
+      .filter((v) => typeof v === "number" && v > 0);
     const avgSkor =
-      totalResponden > 0
-        ? (
-            filteredData.reduce((acc, cur) => acc + getRataRataItem(cur), 0) /
-            totalResponden
-          ).toFixed(1)
+      allAvgs.length > 0
+        ? (allAvgs.reduce((a, b) => a + b, 0) / allAvgs.length).toFixed(1)
         : "0.0";
+    const totalSaran = filteredKloter.reduce(
+      (acc, cur) => acc + cur.saranList.length,
+      0
+    );
 
-    return { totalResponden, avgSkor, totalSaran };
-  }, [filteredData]);
+    return { totalKloter, totalResponden, avgSkor, totalSaran };
+  }, [filteredKloter]);
 
-  const handleCopyFormLink = async () => {
-    try {
-      await navigator.clipboard.writeText(FORM_LINK_CONTOH);
-      setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 2000);
-    } catch (err) {
-      console.error("Gagal menyalin link:", err);
+  const handleExportPdf = () => {
+    window.print();
+  };
+
+  const handleBukaDaftarJamaah = (e, row) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
     }
+    setActiveKloter(row);
+    setSelectedJamaah(null);
+    setSearchJamaah("");
+    setViewMode("jamaah");
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const openDetailModal = (row) => {
-    setSelectedDetail(row);
-    setActiveDetailTab("skor");
+  const handleBukaIsianJamaah = (e, org) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    setSelectedJamaah(org);
+    setViewMode("isian");
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
+
+  const handleKembaliKeKloter = () => {
+    setViewMode("kloter");
+    setActiveKloter(null);
+    setSelectedJamaah(null);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleKembaliKeJamaah = () => {
+    setViewMode("jamaah");
+    setSelectedJamaah(null);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const breadcrumbs =
+    viewMode === "kloter"
+      ? ["Dashboard", "Riwayat Perjalanan"]
+      : viewMode === "jamaah"
+      ? ["Dashboard", "Riwayat Perjalanan", "Detail Jamaah"]
+      : ["Dashboard", "Riwayat Perjalanan", "Detail Jamaah", "Isian Jamaah"];
 
   return (
-    <div className="w-full bg-[#f4f7fb] min-h-screen flex flex-col text-[#1e293b] overflow-x-hidden">
-      <Topbar
-        title="Riwayat Perjalanan"
-        breadcrumbs={["Dashboard", "Riwayat Perjalanan"]}
-      />
+    <div className="print-root w-full bg-[#f4f7fb] min-h-screen flex flex-col text-[#1e293b] overflow-x-hidden">
+      <style jsx global>{`
+        @media print {
+          @page {
+            margin: 12mm;
+          }
+          * {
+            overflow: visible !important;
+            max-height: none !important;
+          }
+          html,
+          body,
+          #__next,
+          main,
+          .print-root {
+            display: block !important;
+            position: static !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            height: auto !important;
+            min-height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            background: #ffffff !important;
+            transform: none !important;
+          }
+          .no-print {
+            display: none !important;
+          }
+          .print-content {
+            display: block !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            padding: 0 !important;
+            margin: 0 !important;
+          }
+          .print-content > * + * {
+            margin-top: 12px !important;
+          }
+          .print-stats {
+            display: grid !important;
+            grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+            gap: 10px !important;
+            break-inside: avoid;
+            page-break-inside: avoid;
+          }
+          .print-card {
+            break-inside: avoid;
+            page-break-inside: avoid;
+          }
+          .print-table-wrap {
+            display: block !important;
+            box-shadow: none !important;
+            border: 1px solid #cbd5e1 !important;
+            border-radius: 8px !important;
+          }
+          .print-table-wrap > div {
+            display: block !important;
+          }
+          .print-table-wrap table {
+            display: table !important;
+            width: 100% !important;
+            min-width: 0 !important;
+            table-layout: fixed !important;
+            border-collapse: collapse !important;
+          }
+          .print-table-wrap thead {
+            display: table-header-group !important;
+          }
+          .print-table-wrap tbody {
+            display: table-row-group !important;
+          }
+          .print-table-wrap tr {
+            display: table-row !important;
+            break-inside: avoid;
+            page-break-inside: avoid;
+          }
+          .print-table-wrap th,
+          .print-table-wrap td {
+            display: table-cell !important;
+            white-space: normal !important;
+            word-break: break-word !important;
+            padding: 8px 10px !important;
+            font-size: 11px !important;
+          }
+        }
+      `}</style>
 
-      <div className="flex-1 w-full max-w-[1440px] mx-auto px-5 sm:px-7 py-5 md:py-6 space-y-5">
-        <div className="bg-gradient-to-br from-[#0f172a] via-[#1b3167] to-[#29488c] text-white p-5 sm:p-6 rounded-2xl shadow-md border border-blue-950/40 relative overflow-hidden">
-          <div className="absolute -right-12 -top-12 w-56 h-56 rounded-full bg-amber-300/10 blur-2xl pointer-events-none" />
-          <div className="absolute right-24 -bottom-16 w-48 h-48 rounded-full bg-sky-400/10 blur-2xl pointer-events-none" />
+      <div className="no-print">
+        <Topbar title="Riwayat Perjalanan" breadcrumbs={breadcrumbs} />
+      </div>
 
-          <div className="relative flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div className="flex items-center gap-3.5 min-w-0">
-              <div className="w-11 h-11 rounded-xl bg-white/10 border border-amber-300/35 flex items-center justify-center text-amber-300 shrink-0 shadow-inner">
-                <TbRoute className="w-5 h-5" />
+      <div className="print-content flex-1 w-full max-w-[1440px] mx-auto px-5 sm:px-7 py-5 md:py-6 space-y-5">
+        {viewMode === "kloter" && (
+          <>
+            <div className="bg-gradient-to-br from-[#0f172a] via-[#1b3167] to-[#29488c] text-white p-5 sm:p-6 rounded-2xl shadow-md border border-blue-950/40 relative overflow-hidden">
+              <div className="absolute -right-12 -top-12 w-56 h-56 rounded-full bg-amber-300/10 blur-2xl pointer-events-none" />
+              <div className="absolute right-24 -bottom-16 w-48 h-48 rounded-full bg-sky-400/10 blur-2xl pointer-events-none" />
+
+              <div className="relative flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-11 h-11 rounded-xl bg-white/10 border border-amber-300/35 flex items-center justify-center text-amber-300 shrink-0 shadow-inner">
+                    <TbRoute className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white truncate">
+                      Riwayat Perjalanan
+                    </h1>
+                    <p className="text-xs text-blue-100/85 truncate mt-0.5">
+                      Rekap Kloter, TL &amp; Mutthawif, serta Penilaian Layanan
+                    </p>
+                  </div>
+                </div>
+
+                <div className="no-print flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleExportPdf}
+                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-300 to-amber-400 hover:from-amber-200 hover:to-amber-300 text-[#0f172a] font-bold text-xs sm:text-sm shadow-sm transition-all whitespace-nowrap cursor-pointer"
+                  >
+                    <TbFileExport className="w-4 h-4 shrink-0" />
+                    <span>Export PDF</span>
+                  </button>
+                </div>
               </div>
-              <div className="min-w-0">
-                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white truncate">
-                  Riwayat Perjalanan
-                </h1>
-                <p className="text-xs text-blue-100/85 truncate mt-0.5">
-                  Rekap Kuesioner Umrah Retali Season 1447 H (H-1 Kepulangan)
-                </p>
+            </div>
+
+            <div className="print-stats grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="bg-white rounded-2xl p-4 shadow-2xs border border-slate-200/80 flex items-center gap-3.5">
+                <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#1b3167] to-[#2c4b94] text-white flex items-center justify-center shrink-0">
+                  <TbUsers className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-xs text-slate-500 font-medium">
+                    Total Kloter / Responden
+                  </p>
+                  <p className="text-xl font-bold text-[#0f172a] mt-0.5">
+                    {stats.totalKloter}{" "}
+                    <span className="text-xs font-semibold text-slate-500">
+                      kloter ({stats.totalResponden} pengisi)
+                    </span>
+                  </p>
+                </div>
+              </div>
+
+              <div className="bg-gradient-to-br from-amber-50/80 via-white to-amber-50/40 rounded-2xl p-4 shadow-2xs border border-amber-200/80 flex items-center gap-3.5">
+                <div className="w-11 h-11 rounded-xl bg-amber-100/90 border border-amber-300/70 text-amber-600 flex items-center justify-center shrink-0">
+                  <TbStar className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-xs text-slate-600 font-medium">
+                    Rata-rata Nilai Perjalanan
+                  </p>
+                  <p className="text-xl font-bold text-[#0f172a] mt-0.5">
+                    {stats.avgSkor}{" "}
+                    <span className="text-xs font-semibold text-amber-700/80">
+                      / 5.0
+                    </span>
+                  </p>
+                </div>
+              </div>
+
+              <div className="bg-white rounded-2xl p-4 shadow-2xs border border-slate-200/80 flex items-center gap-3.5">
+                <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#1b3167] to-[#2c4b94] text-amber-300 flex items-center justify-center shrink-0">
+                  <TbMessageDots className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-xs text-slate-500 font-medium">
+                    Catatan / Saran Masuk
+                  </p>
+                  <p className="text-xl font-bold text-[#0f172a] mt-0.5">
+                    {stats.totalSaran}
+                  </p>
+                </div>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={handleCopyFormLink}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-300 to-amber-400 hover:from-amber-200 hover:to-amber-300 text-[#0f172a] font-bold text-xs sm:text-sm shadow-sm transition-all whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
-            >
-              {copiedLink ? (
-                <>
-                  <TbCheck className="w-4 h-4 shrink-0" />
-                  <span>Link Form Disalin!</span>
-                </>
-              ) : (
-                <>
-                  <TbLink className="w-4 h-4 shrink-0" />
-                  <span>Salin Link Form H-1</span>
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="bg-white rounded-2xl p-4 shadow-2xs border border-slate-200/80 flex items-center gap-3.5">
-            <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#1b3167] to-[#2c4b94] text-white flex items-center justify-center shrink-0">
-              <TbUsers className="w-5 h-5" />
-            </div>
-            <div>
-              <p className="text-xs text-slate-500 font-medium">
-                Jumlah Jemaah Mengisi
-              </p>
-              <p className="text-xl font-bold text-[#0f172a] mt-0.5">
-                {stats.totalResponden}
-              </p>
-            </div>
-          </div>
-
-          <div className="bg-gradient-to-br from-amber-50/80 via-white to-amber-50/40 rounded-2xl p-4 shadow-2xs border border-amber-200/80 flex items-center gap-3.5">
-            <div className="w-11 h-11 rounded-xl bg-amber-100/90 border border-amber-300/70 text-amber-600 flex items-center justify-center shrink-0">
-              <TbStar className="w-5 h-5" />
-            </div>
-            <div>
-              <p className="text-xs text-slate-600 font-medium">
-                Rata-rata Nilai Perjalanan
-              </p>
-              <p className="text-xl font-bold text-[#0f172a] mt-0.5">
-                {stats.avgSkor}{" "}
-                <span className="text-xs font-semibold text-amber-700/80">
-                  / 5.0
+            <div className="no-print grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 w-full">
+              <div className="relative lg:col-span-3">
+                <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                  <TbSearch className="w-4 h-4" />
                 </span>
-              </p>
+                <input
+                  type="text"
+                  placeholder="Cari kloter, TL, atau mutthawif..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full h-11 border border-slate-300/90 hover:border-slate-400 focus:border-[#1b3167] focus:ring-2 focus:ring-[#1b3167]/15 rounded-xl pl-10 pr-3.5 text-xs font-medium text-[#1e293b] placeholder:text-slate-400 placeholder:font-normal bg-white focus:outline-none transition-all"
+                />
+              </div>
+
+              <div className="relative lg:col-span-2">
+                <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                  <TbCalendar className="w-4 h-4" />
+                </span>
+                <select
+                  aria-label="Filter per tahun"
+                  value={selectedTahun}
+                  onChange={(e) => setSelectedTahun(e.target.value)}
+                  className="w-full h-11 border border-slate-300/90 hover:border-slate-400 focus:border-[#1b3167] focus:ring-2 focus:ring-[#1b3167]/15 rounded-xl pl-9 pr-8 text-xs font-medium text-[#1e293b] bg-white focus:outline-none transition-all cursor-pointer appearance-none"
+                >
+                  {tahunOptions.map((thn) => (
+                    <option key={thn} value={thn}>
+                      {thn === "ALL" ? "Semua Tahun" : `Tahun ${thn}`}
+                    </option>
+                  ))}
+                </select>
+                <TbChevronDown className="w-4 h-4 text-slate-500 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+              </div>
+
+              <SearchableFilterBox
+                ariaLabel="Filter per kloter"
+                value={selectedPaket}
+                onChange={setSelectedPaket}
+                options={paketOptions}
+                allLabel="Semua Kloter"
+                placeholder="Ketik / pilih kloter..."
+                className="lg:col-span-4"
+              />
+
+              <SearchableFilterBox
+                ariaLabel="Filter per petugas"
+                value={selectedPetugas}
+                onChange={setSelectedPetugas}
+                options={petugasOptions}
+                allLabel="Semua TL & Mutthawif"
+                placeholder="Ketik / pilih TL / Mutthawif..."
+                className="lg:col-span-3"
+              />
             </div>
-          </div>
 
-          <div className="bg-white rounded-2xl p-4 shadow-2xs border border-slate-200/80 flex items-center gap-3.5">
-            <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#1b3167] to-[#2c4b94] text-amber-300 flex items-center justify-center shrink-0">
-              <TbMessageDots className="w-5 h-5" />
+            {fetchError && (
+              <div className="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+                {fetchError}
+              </div>
+            )}
+
+            <div className="print-table-wrap bg-white rounded-2xl shadow-2xs border border-slate-200/80 overflow-hidden">
+              <div className="w-full overflow-x-auto">
+                <table className="w-full text-left border-collapse min-w-[920px]">
+                  <thead>
+                    <tr className="bg-gradient-to-r from-[#0f172a] via-[#1b3167] to-[#26417e] text-white text-[11px] uppercase tracking-wider font-bold">
+                      <th className="px-3.5 py-3.5 w-14">No</th>
+                      <th className="px-3.5 py-3.5 w-[28%]">Kloter</th>
+                      <th className="px-3.5 py-3.5 w-[24%]">
+                        Nama TL &amp; Mutthawif
+                      </th>
+                      <th className="px-3.5 py-3.5 w-[9%] text-center">
+                        Makanan
+                      </th>
+                      <th className="px-3.5 py-3.5 w-[8%] text-center">TL</th>
+                      <th className="px-3.5 py-3.5 w-[10%] text-center">
+                        Mutthawif
+                      </th>
+                      <th className="px-3.5 py-3.5 w-[8%] text-center">
+                        Hotel
+                      </th>
+                      <th className="no-print px-3.5 py-3.5 w-36 text-center">
+                        Detail Jamaah
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/75 text-xs sm:text-sm text-[#1e293b]">
+                    {loading ? (
+                      <tr>
+                        <td colSpan={8} className="px-5 py-12 text-center">
+                          <div className="inline-flex items-center gap-2 text-slate-500 text-xs">
+                            <TbLoader2 className="w-5 h-5 animate-spin text-[#1b3167]" />
+                            <span>Memuat data riwayat perjalanan...</span>
+                          </div>
+                        </td>
+                      </tr>
+                    ) : filteredKloter.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={8}
+                          className="px-5 py-10 text-center text-slate-500 text-xs sm:text-sm"
+                        >
+                          Belum ada data kloter yang sesuai filter pada tabel survei.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredKloter.map((row, index) => (
+                        <tr
+                          key={row.key}
+                          onClick={(e) => handleBukaDaftarJamaah(e, row)}
+                          className="transition-colors cursor-pointer odd:bg-white even:bg-slate-50/50 hover:bg-amber-50/45"
+                        >
+                          <td className="px-3.5 py-3.5 text-slate-500 font-medium">
+                            {index + 1}
+                          </td>
+                          <td className="px-3.5 py-3.5 font-bold text-[#0f172a]">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span>{row.kloter}</span>
+                              {row.tahun && (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#1b3167]/10 text-[#1b3167]">
+                                  {row.tahun}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] font-normal text-slate-500 mt-0.5">
+                              {row.jumlah_responden} jamaah mengisi
+                            </div>
+                          </td>
+                          <td className="px-3.5 py-3.5 text-slate-700 text-xs font-medium">
+                            {row.tl_mutthawif}
+                          </td>
+                          <td className="px-3.5 py-3.5 text-center font-bold text-[#1b3167]">
+                            {formatSkor(row.nilai_makanan)}
+                          </td>
+                          <td className="px-3.5 py-3.5 text-center font-bold text-[#1b3167]">
+                            {formatSkor(row.nilai_tl)}
+                          </td>
+                          <td className="px-3.5 py-3.5 text-center font-bold text-[#1b3167]">
+                            {formatSkor(row.nilai_mutthawif)}
+                          </td>
+                          <td className="px-3.5 py-3.5 text-center font-bold text-[#1b3167]">
+                            {formatSkor(row.nilai_hotel)}
+                          </td>
+                          <td
+                            className="no-print px-3.5 py-3.5 text-center"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <button
+                              type="button"
+                              onClick={(e) => handleBukaDaftarJamaah(e, row)}
+                              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#1b3167] hover:bg-amber-300 text-white hover:text-[#0f172a] transition-all whitespace-nowrap cursor-pointer"
+                            >
+                              <TbEye className="w-3.5 h-3.5 shrink-0" />
+                              <span>Detail Jamaah</span>
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
-            <div>
-              <p className="text-xs text-slate-500 font-medium">
-                Saran Tambahan Masuk
-              </p>
-              <p className="text-xl font-bold text-[#0f172a] mt-0.5">
-                {stats.totalSaran}
-              </p>
+          </>
+        )}
+
+        {viewMode === "jamaah" && activeKloter && (
+          <div className="space-y-5">
+            <div className="print-card bg-gradient-to-br from-[#0f172a] via-[#1b3167] to-[#29488c] text-white p-5 sm:p-6 rounded-2xl shadow-md border border-blue-950/40 relative overflow-hidden">
+              <div className="absolute -right-12 -top-12 w-56 h-56 rounded-full bg-amber-300/10 blur-2xl pointer-events-none" />
+              <div className="absolute right-24 -bottom-16 w-48 h-48 rounded-full bg-sky-400/10 blur-2xl pointer-events-none" />
+
+              <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+                  <div className="w-11 h-11 rounded-xl bg-white/10 border border-amber-300/35 flex items-center justify-center text-amber-300 shrink-0 shadow-inner mt-0.5 sm:mt-0">
+                    <TbUserCheck className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-300/20 text-amber-200 border border-amber-300/30">
+                        Daftar Responden Jamaah
+                      </span>
+                      {activeKloter.tahun && (
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-white/15 text-white">
+                          Tahun {activeKloter.tahun}
+                        </span>
+                      )}
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-white/10 text-blue-100">
+                        {activeKloter.responden.length} Jamaah
+                      </span>
+                    </div>
+                    <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-white mt-1.5">
+                      {activeKloter.kloter}
+                    </h1>
+                    <p className="text-xs text-blue-100/85 mt-0.5">
+                      Petugas: {activeKloter.tl_mutthawif}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="no-print flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleExportPdf}
+                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-300 to-amber-400 hover:from-amber-200 hover:to-amber-300 text-[#0f172a] font-bold text-xs sm:text-sm shadow-sm transition-all whitespace-nowrap cursor-pointer"
+                  >
+                    <TbFileExport className="w-4 h-4 shrink-0" />
+                    <span>Export PDF</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleKembaliKeKloter}
+                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white font-bold text-xs sm:text-sm transition-all whitespace-nowrap cursor-pointer"
+                  >
+                    <TbArrowLeft className="w-4 h-4 shrink-0" />
+                    <span>Kembali</span>
+                  </button>
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 w-full">
-          <div className="relative lg:col-span-3">
-            <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-              <TbSearch className="w-4 h-4" />
-            </span>
-            <input
-              type="text"
-              placeholder="Cari nama, kloter, atau saran..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full h-11 border border-slate-300/90 hover:border-slate-400 focus:border-[#1b3167] focus:ring-2 focus:ring-[#1b3167]/15 rounded-xl pl-10 pr-3.5 text-xs font-normal text-[#1e293b] placeholder:text-slate-400 placeholder:font-normal bg-white focus:outline-none transition-all"
-            />
-          </div>
+            <div className="no-print relative max-w-md">
+              <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                <TbSearch className="w-4 h-4" />
+              </span>
+              <input
+                type="text"
+                placeholder="Cari nama jamaah..."
+                value={searchJamaah}
+                onChange={(e) => setSearchJamaah(e.target.value)}
+                className="w-full h-11 border border-slate-300/90 hover:border-slate-400 focus:border-[#1b3167] focus:ring-2 focus:ring-[#1b3167]/15 rounded-xl pl-10 pr-3.5 text-xs font-medium text-[#1e293b] placeholder:text-slate-400 placeholder:font-normal bg-white focus:outline-none transition-all"
+              />
+            </div>
 
-          <div className="relative lg:col-span-2">
-            <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-              <TbCalendar className="w-4 h-4" />
-            </span>
-            <select
-              aria-label="Filter per tahun"
-              value={selectedTahun}
-              onChange={(e) => setSelectedTahun(e.target.value)}
-              className="w-full h-11 border border-slate-300/90 hover:border-slate-400 focus:border-[#1b3167] focus:ring-2 focus:ring-[#1b3167]/15 rounded-xl pl-9 pr-8 text-xs font-normal text-[#1e293b] bg-white focus:outline-none transition-all cursor-pointer appearance-none"
-            >
-              {tahunOptions.map((thn) => (
-                <option key={thn} value={thn}>
-                  {thn === "ALL" ? "Semua Tahun" : `Tahun ${thn}`}
-                </option>
-              ))}
-            </select>
-            <TbChevronDown className="w-4 h-4 text-slate-500 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
-          </div>
-
-          <SearchableFilterBox
-            ariaLabel="Filter per kloter"
-            value={selectedPaket}
-            onChange={setSelectedPaket}
-            options={paketOptions}
-            allLabel="Semua Kloter"
-            placeholder="Ketik / pilih kloter..."
-            className="lg:col-span-4"
-          />
-
-          <SearchableFilterBox
-            ariaLabel="Filter per petugas"
-            value={selectedPetugas}
-            onChange={setSelectedPetugas}
-            options={petugasOptions}
-            allLabel="Semua Petugas"
-            placeholder="Ketik / pilih petugas..."
-            className="lg:col-span-3"
-          />
-        </div>
-
-        {fetchError && (
-          <div className="px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
-            {fetchError}
+            <div className="print-table-wrap bg-white rounded-2xl shadow-2xs border border-slate-200/80 overflow-hidden">
+              <div className="w-full overflow-x-auto">
+                <table className="w-full text-left border-collapse min-w-[760px]">
+                  <thead>
+                    <tr className="bg-gradient-to-r from-[#0f172a] via-[#1b3167] to-[#26417e] text-white text-[11px] uppercase tracking-wider font-bold">
+                      <th className="px-3.5 py-3.5 w-14">No</th>
+                      <th className="px-3.5 py-3.5 w-[30%]">Nama Jamaah</th>
+                      <th className="px-3.5 py-3.5 w-[16%]">Usia</th>
+                      <th className="px-3.5 py-3.5 w-[16%]">Jenis Kelamin</th>
+                      <th className="px-3.5 py-3.5 w-[16%]">Tanggal Isi</th>
+                      <th className="no-print px-3.5 py-3.5 w-36 text-center">
+                        Detail Jamaah
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/75 text-xs sm:text-sm text-[#1e293b]">
+                    {filteredResponden.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={6}
+                          className="px-5 py-10 text-center text-slate-500 text-xs sm:text-sm"
+                        >
+                          Tidak ada data jamaah yang ditemukan.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredResponden.map((org, idx) => (
+                        <tr
+                          key={`${org.id}-${idx}`}
+                          onClick={(e) => handleBukaIsianJamaah(e, org)}
+                          className="transition-colors cursor-pointer odd:bg-white even:bg-slate-50/50 hover:bg-amber-50/45"
+                        >
+                          <td className="px-3.5 py-3.5 text-slate-500 font-medium">
+                            {idx + 1}
+                          </td>
+                          <td className="px-3.5 py-3.5 font-bold text-[#0f172a]">
+                            {cleanText(org.nama_jamaah)}
+                          </td>
+                          <td className="px-3.5 py-3.5 text-slate-700 text-xs">
+                            {cleanText(org.usia)}
+                          </td>
+                          <td className="px-3.5 py-3.5 text-slate-700 text-xs">
+                            {cleanText(org.jenis_kelamin)}
+                          </td>
+                          <td className="px-3.5 py-3.5 text-slate-700 text-xs">
+                            {formatTanggalAman(org.response_timestamp)}
+                          </td>
+                          <td
+                            className="no-print px-3.5 py-3.5 text-center"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <button
+                              type="button"
+                              onClick={(e) => handleBukaIsianJamaah(e, org)}
+                              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#1b3167] hover:bg-amber-300 text-white hover:text-[#0f172a] transition-all whitespace-nowrap cursor-pointer"
+                            >
+                              <TbEye className="w-3.5 h-3.5 shrink-0" />
+                              <span>Lihat Isian</span>
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
         )}
 
-        <div className="bg-white rounded-2xl shadow-2xs border border-slate-200/80 overflow-hidden">
-          <div className="w-full overflow-x-auto">
-            <table className="w-full table-fixed text-left border-collapse min-w-[780px]">
-              <thead>
-                <tr className="bg-gradient-to-r from-[#0f172a] via-[#1b3167] to-[#26417e] text-white text-[11px] uppercase tracking-wider font-bold">
-                  <th className="px-3.5 py-3.5 w-12">No</th>
-                  <th className="px-3.5 py-3.5 w-[16%]">Nama Jamaah</th>
-                  <th className="px-3.5 py-3.5 w-[18%]">Kloter</th>
-                  <th className="px-3.5 py-3.5 w-[10%]">Usia</th>
-                  <th className="px-3.5 py-3.5 w-[10%]">Jenis Kelamin</th>
-                  <th className="px-3.5 py-3.5 w-24 text-amber-300">
-                    Rata-rata
-                  </th>
-                  <th className="px-3.5 py-3.5 w-[15%]">Petugas</th>
-                  <th className="px-3.5 py-3.5">Saran Tambahan</th>
-                  <th className="px-3.5 py-3.5 w-14 text-center">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200/75 text-xs sm:text-sm text-[#1e293b]">
-                {loading ? (
-                  <tr>
-                    <td colSpan={9} className="px-5 py-12 text-center">
-                      <div className="inline-flex items-center gap-2 text-slate-500 text-xs">
-                        <TbLoader2 className="w-5 h-5 animate-spin text-[#1b3167]" />
-                        <span>Memuat data dari Supabase...</span>
-                      </div>
-                    </td>
-                  </tr>
-                ) : filteredData.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={9}
-                      className="px-5 py-10 text-center text-slate-500 text-xs sm:text-sm"
-                    >
-                      Tidak ada data di tabel {SURVEY_TABLE} yang sesuai filter.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredData.map((row, index) => {
-                    const avg = getRataRataItem(row).toFixed(1);
-                    return (
-                      <tr
-                        key={row.id || index}
-                        className="odd:bg-white even:bg-slate-50/50 hover:bg-amber-50/40 transition-colors"
-                      >
-                        <td className="px-3.5 py-3.5 text-slate-500 font-medium">
-                          {index + 1}
-                        </td>
-                        <td className="px-3.5 py-3.5 font-bold text-[#0f172a] truncate">
-                          {cleanText(row.nama_jamaah)}
-                        </td>
-                        <td className="px-3.5 py-3.5 text-slate-700 truncate">
-                          {cleanText(row.paket_umroh)}
-                        </td>
-                        <td className="px-3.5 py-3.5 text-slate-700 text-xs truncate">
-                          {cleanText(row.usia)}
-                        </td>
-                        <td className="px-3.5 py-3.5 text-slate-700 text-xs truncate">
-                          {cleanText(row.jenis_kelamin)}
-                        </td>
-                        <td className="px-3.5 py-3.5 truncate">
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100/85 text-amber-900 border border-amber-300/80">
-                            ★ {avg}
-                          </span>
-                        </td>
-                        <td className="px-3.5 py-3.5 text-slate-700 text-xs truncate">
-                          {cleanText(row.petugas)}
-                        </td>
-                        <td className="px-3.5 py-3.5 text-slate-700 truncate">
-                          {cleanText(row.saran_travel)}
-                        </td>
-                        <td className="px-3.5 py-3.5 text-center">
-                          <button
-                            type="button"
-                            onClick={() => openDetailModal(row)}
-                            aria-label={`Lihat aksi detail ${row.nama_jamaah}`}
-                            title="Lihat Detail"
-                            className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#1b3167] hover:bg-amber-300 text-white hover:text-[#0f172a] transition-colors cursor-pointer"
-                          >
-                            <TbEye className="w-4 h-4" />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
-      {selectedDetail && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl overflow-hidden border border-slate-200 max-h-[90vh] flex flex-col text-[#1e293b]">
-            <div className="bg-gradient-to-r from-[#0f172a] via-[#1b3167] to-[#26417e] px-6 py-4 text-white flex items-start justify-between gap-4">
+        {viewMode === "isian" && selectedJamaah && (
+          <div className="space-y-5">
+            <div className="print-card bg-gradient-to-br from-[#0f172a] via-[#1b3167] to-[#29488c] text-white p-5 sm:p-6 rounded-2xl shadow-md border border-blue-950/40 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-base sm:text-lg font-bold truncate">
-                    {cleanText(selectedDetail.nama_jamaah)}
-                  </h3>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-300 text-[#0f172a]">
-                    ★ {getRataRataItem(selectedDetail).toFixed(1)} / 5.0
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-300/20 text-amber-200 border border-amber-300/30">
+                  Isian Jamaah
+                </span>
+                <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-white mt-1.5">
+                  {cleanText(selectedJamaah.nama_jamaah)}
+                </h1>
+                <p className="text-xs text-blue-100/85 mt-0.5">
+                  {cleanText(selectedJamaah.paket_umroh)} • Rata-rata:{" "}
+                  <span className="font-bold text-amber-300">
+                    {formatSkor(selectedJamaah.rata_rata)} / 5.0
                   </span>
-                </div>
-                <p className="text-xs text-blue-100/85 mt-1 truncate">
-                  {cleanText(selectedDetail.paket_umroh)} • Season{" "}
-                  {cleanText(selectedDetail.season_label, "1447 H")}
                 </p>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setSelectedDetail(null)}
-                className="text-slate-300 hover:text-amber-300 p-1.5 rounded-lg hover:bg-white/10 transition-colors cursor-pointer shrink-0"
-              >
-                <TbX className="w-5 h-5" />
-              </button>
-            </div>
+              <div className="no-print flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleExportPdf}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-300 to-amber-400 hover:from-amber-200 hover:to-amber-300 text-[#0f172a] font-bold text-xs sm:text-sm shadow-sm transition-all whitespace-nowrap cursor-pointer"
+                >
+                  <TbFileExport className="w-4 h-4 shrink-0" />
+                  <span>Export PDF</span>
+                </button>
 
-            <div className="px-6 py-3.5 bg-slate-50 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
-              <div className="bg-white border border-slate-200/80 rounded-xl px-3 py-2">
-                <p className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
-                  Usia
-                </p>
-                <p className="font-bold text-[#0f172a] mt-0.5 break-words">
-                  {cleanText(selectedDetail.usia)}
-                </p>
-              </div>
-              <div className="bg-white border border-slate-200/80 rounded-xl px-3 py-2">
-                <p className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
-                  Jenis Kelamin
-                </p>
-                <p className="font-bold text-[#0f172a] mt-0.5 break-words">
-                  {cleanText(selectedDetail.jenis_kelamin)}
-                </p>
-              </div>
-              <div className="bg-white border border-slate-200/80 rounded-xl px-3 py-2">
-                <p className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
-                  Petugas
-                </p>
-                <p className="font-bold text-[#0f172a] mt-0.5 break-words leading-snug">
-                  {cleanText(selectedDetail.petugas)}
-                </p>
-              </div>
-              <div className="bg-white border border-slate-200/80 rounded-xl px-3 py-2">
-                <p className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">
-                  Waktu Isi
-                </p>
-                <p className="font-bold text-[#0f172a] mt-0.5 break-words">
-                  {formatTanggalAman(selectedDetail.response_timestamp)}
-                </p>
+                <button
+                  type="button"
+                  onClick={handleKembaliKeJamaah}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white font-bold text-xs sm:text-sm transition-all whitespace-nowrap cursor-pointer"
+                >
+                  <TbArrowLeft className="w-4 h-4 shrink-0" />
+                  <span>Kembali ke Detail Jamaah</span>
+                </button>
               </div>
             </div>
 
-            <div className="px-6 pt-3 bg-white border-b border-slate-200 flex flex-wrap gap-2">
-              {[
-                { id: "skor", label: "Skor (1–10)", icon: TbStar },
-                { id: "petugas", label: "Petugas & Respon", icon: TbUserCheck },
-                { id: "kesan", label: "Kesan & Ilmu", icon: TbSparkles },
-                { id: "saran", label: "Saran & Perbaikan", icon: TbClipboardList },
-              ].map((tab) => {
-                const IconComp = tab.icon;
-                const active = activeDetailTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setActiveDetailTab(tab.id)}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-t-xl text-xs font-bold border-b-2 transition-colors cursor-pointer ${
-                      active
-                        ? "border-[#1b3167] text-[#1b3167] bg-blue-50/50"
-                        : "border-transparent text-slate-500 hover:text-slate-800"
-                    }`}
-                  >
-                    <IconComp className="w-4 h-4" />
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="p-6 overflow-y-auto space-y-4 text-xs sm:text-sm">
-              {activeDetailTab === "skor" && (
+            <div className="bg-white rounded-2xl shadow-2xs border border-slate-200/90 p-5 sm:p-6 space-y-6">
+              <div className="print-card space-y-2.5">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-[#1b3167]">
+                  Skor Penilaian
+                </h2>
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
                   {[
-                    ["1. Keseluruhan", selectedDetail.skor_keseluruhan],
-                    ["2. Manasik", selectedDetail.skor_manasik],
-                    ["3. Tour Leader", selectedDetail.skor_tl],
-                    ["4. Muthawwif", selectedDetail.skor_muthawif],
-                    ["5. Hotel Madinah", selectedDetail.skor_hotel_madinah],
-                    ["6. Hotel Mekkah", selectedDetail.skor_hotel_mekkah],
-                    ["7. Makan Madinah", selectedDetail.skor_makan_madinah],
-                    ["8. Makan Mekkah", selectedDetail.skor_makan_mekkah],
-                    ["9. Transportasi", selectedDetail.skor_transportasi],
-                    ["10. Keberangkatan", selectedDetail.skor_keberangkatan],
+                    ["1. Keseluruhan", selectedJamaah.skor_keseluruhan],
+                    ["2. Manasik", selectedJamaah.skor_manasik],
+                    ["3. Tour Leader", selectedJamaah.skor_tl],
+                    ["4. Muthawwif", selectedJamaah.skor_muthawif],
+                    ["5. Hotel Madinah", selectedJamaah.skor_hotel_madinah],
+                    ["6. Hotel Mekkah", selectedJamaah.skor_hotel_mekkah],
+                    ["7. Makan Madinah", selectedJamaah.skor_makan_madinah],
+                    ["8. Makan Mekkah", selectedJamaah.skor_makan_mekkah],
+                    ["9. Transportasi", selectedJamaah.skor_transportasi],
+                    ["10. Keberangkatan", selectedJamaah.skor_keberangkatan],
                   ].map(([label, val]) => {
                     const num = toNumber(val);
                     return (
@@ -1065,102 +1602,91 @@ export default function RiwayatPerjalananPage() {
                     );
                   })}
                 </div>
-              )}
+              </div>
 
-              {activeDetailTab === "petugas" && (
-                <div className="space-y-3">
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                    {[
-                      ["11. Sesuai Ekspektasi", selectedDetail.ekspektasi],
-                      ["12. Rekomendasi", selectedDetail.rekomendasi],
-                      ["13. Ikut Kembali", selectedDetail.keinginan_kembali],
-                      ["16. Bimbingan Ibadah", selectedDetail.bimbingan_ibadah],
-                    ].map(([label, val]) => (
-                      <div
-                        key={label}
-                        className="bg-amber-50/75 border border-amber-200/80 rounded-xl p-3"
-                      >
-                        <p className="text-[11px] text-slate-600 font-semibold">
-                          {label}
-                        </p>
-                        <p className="font-bold text-[#0f172a] mt-1">
-                          {cleanText(val)}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-
-                  <DetailTextCard
-                    label="3.2 Kelebihan & Kekurangan Tour Leader"
-                    value={selectedDetail.catatan_tl}
-                  />
-                  <DetailTextCard
-                    label="4.2 Kelebihan & Kekurangan Muthawwif"
-                    value={selectedDetail.catatan_muthawif}
-                  />
+              <div className="space-y-2.5">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-[#1b3167]">
+                  Petugas &amp; Respon
+                </h2>
+                <div className="print-card grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {[
+                    ["11. Sesuai Ekspektasi", selectedJamaah.ekspektasi],
+                    ["12. Rekomendasi", selectedJamaah.rekomendasi],
+                    ["13. Ikut Kembali", selectedJamaah.keinginan_kembali],
+                    ["16. Bimbingan Ibadah", selectedJamaah.bimbingan_ibadah],
+                  ].map(([label, val]) => (
+                    <div
+                      key={label}
+                      className="bg-amber-50/90 border border-amber-200/80 rounded-xl p-3"
+                    >
+                      <p className="text-[11px] text-slate-600 font-semibold">
+                        {label}
+                      </p>
+                      <p className="font-bold text-[#0f172a] mt-1 text-xs">
+                        {cleanText(val)}
+                      </p>
+                    </div>
+                  ))}
                 </div>
-              )}
+                <DetailTextCard
+                  label="3.2 Kelebihan & Kekurangan Tour Leader"
+                  value={selectedJamaah.catatan_tl}
+                />
+                <DetailTextCard
+                  label="4.2 Kelebihan & Kekurangan Muthawwif"
+                  value={selectedJamaah.catatan_muthawif}
+                />
+              </div>
 
-              {activeDetailTab === "kesan" && (
-                <div className="space-y-3">
-                  <DetailTextCard
-                    label="17. Pengalaman Spiritual Berkesan"
-                    value={selectedDetail.pengalaman_spiritual}
-                  />
-                  <DetailTextCard
-                    label="18. Pelajaran / Ilmu Baru"
-                    value={selectedDetail.pelajaran_baru}
-                  />
-                  <DetailTextCard
-                    label="14. Hal yang Paling Disukai dari Layanan"
-                    value={selectedDetail.hal_disukai_layanan}
-                  />
-                  <DetailTextCard
-                    label="19. Hal yang Paling Disukai dari Perjalanan"
-                    value={selectedDetail.hal_disukai_perjalanan}
-                  />
-                </div>
-              )}
+              <div className="space-y-2.5">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-[#1b3167]">
+                  Kesan &amp; Ilmu
+                </h2>
+                <DetailTextCard
+                  label="17. Pengalaman Spiritual Berkesan"
+                  value={selectedJamaah.pengalaman_spiritual}
+                />
+                <DetailTextCard
+                  label="18. Pelajaran / Ilmu Baru"
+                  value={selectedJamaah.pelajaran_baru}
+                />
+                <DetailTextCard
+                  label="14. Hal yang Paling Disukai dari Layanan"
+                  value={selectedJamaah.hal_disukai_layanan}
+                />
+                <DetailTextCard
+                  label="19. Hal yang Paling Disukai dari Perjalanan"
+                  value={selectedJamaah.hal_disukai_perjalanan}
+                />
+              </div>
 
-              {activeDetailTab === "saran" && (
-                <div className="space-y-3">
+              <div className="space-y-2.5">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-[#1b3167]">
+                  Saran &amp; Perbaikan
+                </h2>
+                <DetailTextCard
+                  label="21. Saran Tambahan"
+                  value={selectedJamaah.saran_tambahan}
+                />
+                <DetailTextCard
+                  label="15. Kritik & Saran"
+                  value={selectedJamaah.kritik_saran}
+                />
+                <DetailTextCard
+                  label="20. Hal yang Perlu Diperbaiki"
+                  value={selectedJamaah.hal_perlu_diperbaiki}
+                />
+                {!isEmptyOrNull(selectedJamaah.notes) && (
                   <DetailTextCard
-                    label="21. Saran Tambahan"
-                    value={selectedDetail.saran_travel}
+                    label="Catatan Tambahan (Notes)"
+                    value={selectedJamaah.notes}
                   />
-                  <DetailTextCard
-                    label="15. Kritik & Saran"
-                    value={selectedDetail.kritik_saran}
-                  />
-                  <DetailTextCard
-                    label="20. Hal yang Perlu Diperbaiki"
-                    value={selectedDetail.hal_perlu_diperbaiki}
-                  />
-                  {!isEmptyOrNull(selectedDetail.notes) && (
-                    <DetailTextCard
-                      label="Catatan Tambahan (Notes)"
-                      value={selectedDetail.notes}
-                    />
-                  )}
-                </div>
-              )}
-            </div>
-
-            <div className="bg-slate-50 px-6 py-3.5 border-t border-slate-200 flex items-center justify-between">
-              <span className="text-[11px] text-slate-400 truncate max-w-[60%]">
-                ID: {cleanText(selectedDetail.id)}
-              </span>
-              <button
-                type="button"
-                onClick={() => setSelectedDetail(null)}
-                className="px-4 py-2 rounded-xl bg-[#1b3167] hover:bg-[#122249] text-amber-200 text-xs font-bold transition-colors cursor-pointer"
-              >
-                Tutup
-              </button>
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }
